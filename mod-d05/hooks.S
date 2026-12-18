@@ -94,22 +94,6 @@ d05_piano_off_hook:
 
 .globl stock_voice_reader
 stock_voice_reader:
-#ifdef D05_WITH_WAVE
-    /* Only the ordinary record path reaches this trampoline. Mirror 0010's
-       conv_gate before replaying the stock prologue. */
-    .globl wave_voice_reader
-wave_voice_reader:
-    movem.l 4(%sp),%a0-%a1
-    move.l %a0,%d0
-    beq.s 1f
-    move.l %a1,%d0
-    beq.s 1f
-    moveq #6,%d0
-    cmp.l 4(%a1),%d0
-    bne.s 1f
-    move.l 232(%a1),224(%a0) /* Words 102–103, including the limit bit. */
-1:
-#endif
     stock_bytes 0x40008530, 8
     jmp 0x40008538
 

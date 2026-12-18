@@ -1,14 +1,11 @@
 SECTIONS
 {
-  PROVIDE(loader_address = 0x40234860);
-  .loader loader_address : {
+  .loader 0x40234860 : {
     *(.loader)
     /* This padding is below the stock DDR clear and remains executable. */
     *(.save.text)
     . = ALIGN(2);
   }
-  loader_words = (SIZEOF(.loader) + 3) / 4;
-  loader_sram = 0x8000a6a4 + (loader_address - 0x4023eb4c);
   .payload 0x4260fb10 : {
     *(EXCLUDE_FILE (*d05_panel.c.o *panel_hooks.S.o *d05_project.c.o *d05_leds.c.o *d05_map.c.o) .text .text.* .rodata .rodata.* .data .data.*)
     . = ALIGN(4);

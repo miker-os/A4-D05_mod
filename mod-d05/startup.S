@@ -17,10 +17,6 @@ loader:
     subq.l #1,%d0
     bne.s 2b
     /* The second stock SRAM image also ends in zero padding. */
-#ifdef JOINT_LOADER
-    move.l #panel_words,%d0
-    beq.s 7f
-#endif
     lea 0x4023eb4c,%a0
     lea panel_start,%a1
     move.l #panel_words,%d0
@@ -32,24 +28,11 @@ loader:
 6:  clr.l (%a0)+
     subq.l #1,%d0
     bne.s 6b
-#ifdef JOINT_LOADER
-7:
-#ifdef RELOCATED_LOADER
-    /* Clear the relocated loader's temporary copy in the second SRAM image. */
-    lea loader_sram,%a0
-    move.l #loader_words,%d0
-8:  clr.l (%a0)+
-    subq.l #1,%d0
-    bne.s 8b
-#endif
-    move.l #bss_words,%d0
-    beq.s 4f
-#endif
     lea bss_start,%a0
     move.l #bss_words,%d0
 3:  clr.l (%a0)+
     subq.l #1,%d0
     bne.s 3b
-4:  stock_bytes 0x40000e1c, 8
+    stock_bytes 0x40000e1c, 8
     jmp 0x40000e24
 

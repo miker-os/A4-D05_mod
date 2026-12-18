@@ -1,6 +1,8 @@
-# D-05 mod patcher
+# A4‑D05 Mod `v0.1.0-alpha`
 
-Build the D-05 mod release for the Elektron Analog Four MKI on OS 1.56 from a local copy of `Analog-Four_Analog-Keys_OS1.56.syx`.
+Use an Elektron Analog Four MKI to play, sequence and edit a Roland D‑05 on CV/TRK6. This standalone patcher builds the hardware-tested firmware from your own copy of Elektron OS 1.56.
+
+Start with the [user manual](MANUAL.md) for installation, MIDI setup, editing and saving Sounds and paired Kits. This alpha replaces the normal CV track controls.
 
 ## Requirements
 
@@ -15,18 +17,20 @@ The default toolchain prefix is `~/.local/m68k-elf/bin/m68k-elf-`. Set `M68K_PRE
 Place your stock file at `stock/Analog-Four_Analog-Keys_OS1.56.syx`. From this directory, run:
 
 ```sh
-./d05-patch
+./d05-patch --out out/A4-D05-Mod-v0.1.0-alpha.syx
 ```
 
-The verified firmware is written to `out/D05_mod.syx`. Both default paths are relative to the launcher. Git ignores firmware files in both folders.
+The verified firmware is written to `out/A4-D05-Mod-v0.1.0-alpha.syx`. Run the command from the patcher folder so the relative output path resolves correctly. Git ignores firmware files in both folders.
 
 To use different paths, pass `--stock` and `--out`.
 
 ```sh
-./d05-patch --stock /path/to/Analog-Four_Analog-Keys_OS1.56.syx --out D05_mod.syx
+./d05-patch --stock /path/to/Analog-Four_Analog-Keys_OS1.56.syx --out /path/to/A4-D05-Mod-v0.1.0-alpha.syx
 ```
 
-Use an existing output directory on a filesystem that supports hard links. The patcher refuses existing destinations, including links to the stock input. It uses a temporary build directory and writes the requested file only after the repacked image matches the hardware-tested D-05 mod release.
+Use an existing output directory on a filesystem that supports hard links. The patcher refuses existing destinations, including links to the stock input. It uses a temporary build directory and writes the requested file only after the repacked image matches the verified release hash.
+
+**A4‑D05 Mod `v0.1.0-alpha` firmware SHA‑256**
 
 ```text
 8e6797f24754eedb494d41eb704d45da112d5260f125ff7a87f22f69dd0d08f3
@@ -36,15 +40,15 @@ Use an existing output directory on a filesystem that supports hard links. The p
 
 - `mod-d05/` contains the D-05 mod sources and linker script. Assembly hooks replay instruction spans from the verified local MAIN OS. The driver also reads the operands needed for relocated calls and native record fields from that image.
 - `patches.json` describes patch sites, sizes, replacement operations and SHA-256 checks for each original and replacement range.
-- `elektron-firmware-tool/` contains the repacker sources used by Remixer, pinned to revision `a5bce9a6af644386d900924082993a805e812874`. This copy uses the A4 1.56 four-byte ELE2 alignment and copies transport markers from the input. See the bundled [repacker license](elektron-firmware-tool/LICENSE).
+- `elektron-firmware-tool/` contains the bundled repacker, based on upstream revision `a5bce9a6af644386d900924082993a805e812874`. This copy accepts ELE2 input, uses four-byte ELE2 alignment for A4 OS 1.56, and takes transport markers from the input. See the bundled [repacker license](elektron-firmware-tool/LICENSE) and the [upstream provenance](https://github.com/mischa85/elektron-firmware-tool/blob/a5bce9a6af644386d900924082993a805e812874/PROVENANCE.md).
 
 ## Credits
 
-- [mischa85](https://github.com/mischa85/elektron-firmware-tool) for the SysEx repacker.
-- [hugz202](https://github.com/hugz202/AE-analog-four-mods) for the Analog Four mods used in A4 Remixer.
+- Marcel Bierling (mischa85) for the bundled [SysEx repacker](https://github.com/mischa85/elektron-firmware-tool).
+- Artificial Energy (hugz202) for [AE Analog Four Mods](https://github.com/hugz202/AE-analog-four-mods), used in the separate A4 Remixer project.
 
 ## License
 
-The original D-05 mod and patcher are available under the [MIT License](LICENSE), copyright Mike. The bundled repacker carries [Marcel Bierling’s MIT license and copyright notice](elektron-firmware-tool/LICENSE).
+The original A4‑D05 Mod sources and patcher are available under the [MIT License](LICENSE), copyright Mike. The bundled repacker carries [Marcel Bierling’s MIT license and copyright notice](elektron-firmware-tool/LICENSE).
 
 The repository contains source code. Supply your own Elektron OS 1.56 SysEx and generate the patched firmware locally.
