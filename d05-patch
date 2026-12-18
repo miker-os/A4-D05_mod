@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Build the pinned D-05 mod image from local A4 MKI OS 1.56."""
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parent
+FIRMWARE = ROOT / "mod-d05"
+BASE = 0x40000400
+BOOTSTRAP = slice(0x40226EE8 - BASE, 0x40233FC0 - BASE)
+BOOT_HASH = "24c04cc5000b893c4faf0bda2db559ce4971a1b3df91f612bcd5fb48dffb5924"
+MAIN_HASH = "cc19347b11d220aba73e4fd7203b2ce4e6d6d9553308d713648885682c714c26"
+STOCK_HASH = "cda4459d14bfba40635440ad9dfa8fc183e5317e5e3ffa7116704f307fdf7010"
+RELEASE_MAIN_HASH = "d1c65e0814d87c582e38d9f4de1e6af77a169ca6e4c6debba5c96a9c166d54a2"
+RELEASE_HASH = "8e6797f24754eedb494d41eb704d45da112d5260f125ff7a87f22f69dd0d08f3"
+SECTION = "section_3_MAIN_OS.bin"
+# Object order and filenames also control the release linker layout.
+SOURCES = (
+    "startup.S", "d05.c", "d05_kits.c", "d05_digest.c", "hooks.S", "d05_map.c",
+    "d05_project.c", "d05_codec.c", "d05_panel.c", "panel_hooks.S", "d05_leds.c",
+    "ui.c", "ui.S", "sequencing.S",
+)
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def run(work, *args):
+    process = subprocess.run(args, cwd=work, capture_output=True, text=True)
+    require(process.returncode == 0,
+            f"{Path(args[0]).name} exited with status {process.returncode}\n"
+            f"{process.stdout}{process.stderr}".rstrip())
+    return process.stdout
+
+
+def load_stock(work, stock_syx):
+    # Repack the exact snapshot we checked, including if the caller's file changes.
+    stock_path = work / "stock.syx"
+    stock_path.write_bytes(stock_syx)
+    repacker = work / "elektron-firmware-tool"
+    shutil.copytree(ROOT / "elektron-firmware-tool", repacker)
+    run(repacker, "make")
+    tool = repacker / "elektron-firmware-tool"
+
+    control = work / "stock-control.syx"
+    run(work, tool, "-i", stock_path, "-r", "-o", control)
+    require(digest(control.read_bytes()) == STOCK_HASH, "Stock SysEx round-trip differs")
+
+    extracted = work / "stock"
+    extracted.mkdir()
+    run(work, tool, "-i", stock_path, "-d", "3", "-o", extracted)
+    stock = (extracted / SECTION).read_bytes()
+    require(digest(stock) == MAIN_HASH, "Unexpected stock MAIN OS SHA-256")
+    require(digest(stock[BOOTSTRAP]) == BOOT_HASH, "Unexpected stock bootstrap SHA-256")
+    return tool, stock_path, stock
+
+
+def write_stock_values(work, stock):
+    """Supply relocated operands, native record fields and UI text."""
+    def value(address, size, signed=False):
+        offset = address - BASE
+        return int.from_bytes(stock[offset:offset + size], "big", signed=signed)
+
+    values = {
+        "STOCK_KEY_TARGET": value(0x40096D76, 4),
+        "STOCK_TICK_TARGET": value(0x40096E16, 4),
+        "STOCK_ENCODER_TARGET": value(0x40096DBC, 4),
+        # PC-relative JSR uses the address of the displacement word as its base.
+        "STOCK_PIANO_ON_TARGET": 0x400BA5D2 + value(0x400BA5D2, 2, signed=True),
+        "STOCK_PIANO_OFF_TARGET": 0x400BA5E0 + value(0x400BA5E0, 2, signed=True),
+        "STOCK_KIT_LOADED_TEXT": value(0x400CCABC, 4),
+        "STOCK_LED_SEND_TARGET": value(0x401ED95C, 4),
+        "STOCK_KIT_SAVE_TARGET": value(0x400C012E, 4),
+        "STOCK_KIT_RELOAD_TARGET": value(0x400C08E8, 4),
+        "STOCK_KIT_RELOAD_ALL_TARGET": value(0x400CCB8E, 4),
+        "STOCK_KIT_CLEAR_TARGET": value(0x400CCE38, 4),
+        "STOCK_RECORD_HEAD": value(0x40008F08, 4),
+        "STOCK_RECORD_TAIL": value(0x40008FC8, 4),
+    }
+    strings = {
+        "STOCK_NOTE_LETTERS": (0x401B46A2, 12),
+        "STOCK_LABEL_DRIVE": (0x4019C4E8, 6),
+        "STOCK_LABEL_EMPTY": (0x4019CC2B, 5),
+        "STOCK_LABEL_SOUND_NAME": (0x4019CF26, 16),
+        "STOCK_LABEL_SAVE_SOUND": (0x401B662E, 10),
+        "STOCK_LABEL_SAVED": (0x401B6619, 5),
+        "STOCK_LABEL_SELECTED": (0x4019CED6, 8),
+        "STOCK_LABEL_SOUND_POOL": (0x4019CCEC, 10),
+    }
+    defines = [f"#define {name} {number:#x}\n" for name, number in values.items()]
+    for name, (address, length) in strings.items():
+        offset = address - BASE
+        escaped = "".join(f"\\x{byte:02x}" for byte in stock[offset:offset + length])
+        defines.append(f'#define {name} "{escaped}"\n')
+    (work / "stock_values.h").write_text("".join(defines), encoding="ascii")
+
+
+def compile_firmware(work):
+    prefix = os.environ.get("M68K_PREFIX", str(Path.home() / ".local/m68k-elf/bin/m68k-elf-"))
+    tools = {}
+    for name in ("gcc", "ld", "nm", "objcopy"):
+        executable = shutil.which(os.path.expanduser(prefix + name))
+        require(executable, f"ColdFire tool not found: {prefix + name}. Set M68K_PREFIX.")
+        tools[name] = Path(executable).absolute()
+
+    flags = (
+        "-mcpu=54418", "-msoft-float", "-Os", "-ffreestanding", "-fno-builtin",
+        "-fno-pic", "-Wall", "-Wextra", "-DD05_FIRMWARE_COMPACT_ONLY", "-I", work,
+    )
+    objects = []
+    for source in SOURCES:
+        obj = work / (source + ".o")
+        run(work, tools["gcc"], *flags, "-c", FIRMWARE / source, "-o", obj)
+        objects.append(obj)
+
+    elf = work / "d05.elf"
+    run(work, tools["ld"], "-T", FIRMWARE / "firmware.ld", "-o", elf, *objects)
+    symbols = {}
+    for line in run(work, tools["nm"], elf).splitlines():
+        address, _, name = line.split()
+        symbols[name] = int(address, 16)
+    return tools["objcopy"], elf, symbols
+
+
+def patch_main(work, stock, objcopy, elf, symbols):
+    patches = json.loads((ROOT / "patches.json").read_text(encoding="ascii"))
+    patched = bytearray(stock)
+    covered = bytearray(len(stock))
+    nop = b"\x4e\x71"
+    for patch in patches:
+        address = int(patch["address"], 16)
+        kind, name, size = patch["kind"], patch["name"], patch["size"]
+        start, end = address - BASE, address - BASE + size
+        site = f"{name} at {address:#010x}"
+        require(0 <= start < end <= len(stock), f"{site} is outside MAIN OS")
+        require(end <= BOOTSTRAP.start or start >= BOOTSTRAP.stop,
+                f"{site} overlaps the bootstrap")
+        require(not any(covered[start:end]), f"{site} overlaps another patch")
+        require(digest(stock[start:end]) == patch["stock_sha256"],
+                f"Unexpected stock SHA-256 for {site}")
+
+        if kind in ("call", "jump"):
+            opcode = b"\x4e\xb9" if kind == "call" else b"\x4e\xf9"
+            replacement = opcode + symbols[name].to_bytes(4, "big") + nop * ((size - 6) // 2)
+        elif kind == "pointer":
+            replacement = symbols[patch["symbol"]].to_bytes(4, "big")
+        elif kind == "branch":
+            displacement = int(patch["target"], 16) - (address + 2)
+            if size == 2:
+                replacement = b"\x60" + displacement.to_bytes(1, "big", signed=True)
+            else:
+                replacement = b"\x60\x00" + displacement.to_bytes(2, "big", signed=True) + nop
+        elif kind == "section":
+            binary = work / (name + ".bin")
+            run(work, objcopy, "-O", "binary", "--only-section", "." + name, elf, binary)
+            replacement = binary.read_bytes()
+            require(len(replacement) <= int(patch["limit"], 16) - address,
+                    f"{name} exceeds its reserved range")
+        else:
+            raise ValueError(f"Unknown patch kind: {kind}")
+
+        require(len(replacement) == size, f"Build size differs for {site}")
+        require(digest(replacement) == patch["patched_sha256"],
+                f"Build SHA-256 differs for {site}. Check the documented toolchain.")
+        patched[start:end] = replacement
+        covered[start:end] = b"\x01" * size
+
+    require(digest(patched) == RELEASE_MAIN_HASH, "Built MAIN OS differs from the release")
+    changes = sum(a != b for a, b in zip(stock, patched, strict=True))
+    print(f"Verified {len(patches)} patch ranges and {changes} changed MAIN OS bytes.")
+    return patched
+
+
+def build(work, stock_syx):
+    tool, stock_path, stock = load_stock(work, stock_syx)
+    write_stock_values(work, stock)
+    patched = patch_main(work, stock, *compile_firmware(work))
+    main = work / "d05-MAIN-OS.bin"
+    main.write_bytes(patched)
+
+    syx = work / "d05.syx"
+    run(work, tool, "-i", stock_path, "-l", "0", "-c", "3", main, "-o", syx)
+    container = work / "d05-container.bin"
+    run(work, tool, "-i", syx, "-v", "--emit-container", container)
+    require(container.stat().st_size % 4 == 0, "ELE2 container is not four-byte aligned")
+    extracted = work / "roundtrip"
+    extracted.mkdir()
+    run(work, tool, "-i", syx, "-d", "3", "-o", extracted)
+    roundtrip = (extracted / SECTION).read_bytes()
+    require(digest(roundtrip) == RELEASE_MAIN_HASH, "Repacked MAIN OS differs")
+    require(digest(roundtrip[BOOTSTRAP]) == BOOT_HASH, "Repacked bootstrap differs")
+
+    release = syx.read_bytes()
+    actual = digest(release)
+    require(actual == RELEASE_HASH, f"Output SHA-256 differs from the release: {actual}")
+    return release
+
+
+def publish(output, data):
+    # Stage beside the destination, then install the complete file exclusively.
+    # A hard link cannot overwrite a file even if it appeared during the build.
+    fd, temp_name = tempfile.mkstemp(prefix=".d05-patch-", dir=output.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+        os.link(temp_name, output)
+    finally:
+        os.unlink(temp_name)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--stock", type=Path, default=ROOT / "stock/Analog-Four_Analog-Keys_OS1.56.syx",
+        help="Local stock SysEx (default: stock/Analog-Four_Analog-Keys_OS1.56.syx)",
+    )
+    parser.add_argument(
+        "--out", type=Path, default=ROOT / "out/D05_mod.syx",
+        help="New output SysEx path (default: out/D05_mod.syx)",
+    )
+    args = parser.parse_args()
+    stock = args.stock.absolute()
+    output = args.out.absolute()
+    try:
+        source_info = stock.stat()
+        require(stat.S_ISREG(source_info.st_mode), f"Stock must be a regular file: {stock}")
+        require(stock.resolve() != output.resolve(), "Output would overwrite the stock input")
+        if os.path.lexists(output):
+            require(not (output.exists() and output.samefile(stock)),
+                    "Output would overwrite the stock input")
+            raise FileExistsError(f"Output already exists: {output}")
+        require(output.parent.is_dir(), f"Output directory does not exist: {output.parent}")
+
+        stock_syx = stock.read_bytes()
+        actual = digest(stock_syx)
+        require(actual == STOCK_HASH,
+                f"Incorrect stock SysEx SHA-256: {actual}\nExpected OS 1.56: {STOCK_HASH}")
+        print(f"Verified stock SysEx SHA-256 {actual}")
+        with tempfile.TemporaryDirectory(prefix="d05-patch-") as directory:
+            release = build(Path(directory).resolve(), stock_syx)
+        publish(output, release)
+    except (OSError, ValueError, RuntimeError) as error:
+        parser.exit(1, f"d05-patch: {error}\n")
+    print(f"Wrote {output}")
+    print(f"SHA-256 {RELEASE_HASH}")
+
+
+if __name__ == "__main__":
+    main()

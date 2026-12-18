@@ -1,0 +1,10 @@
+# User-supplied firmware and firmware-bearing local outputs
+*.syx
+*.bin
+*.elf
+*.o
+stock_values.h
+.d05-patch-*
+__pycache__/
+
+.DS_Store
