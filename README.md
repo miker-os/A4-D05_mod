@@ -1,8 +1,26 @@
 # A4‑D05 Mod `v0.1.0-alpha`
 
-Use an Elektron Analog Four MKI to play, sequence and edit a Roland D‑05 on CV/TRK6. This standalone patcher builds the hardware-tested firmware from your own copy of Elektron OS 1.56.
+Play, sequence, and edit a Roland D‑05 from the Elektron Analog Four MKI’s CV track. D‑05 Edit draws the pitch, filter, and amp envelopes on the A4 display so you can see how the stages fit together.
 
-Start with the [user manual](MANUAL.md) for installation, MIDI setup, editing and saving Sounds and paired Kits. This alpha replaces the normal CV track controls.
+[Build the mod](#build) · [User manual](MANUAL.md)
+
+## See the envelope as you edit
+
+| Filter envelope graph | Turning an encoder |
+| --- | --- |
+| <img src="images/d05-filter-envelope-graph.png" width="366" alt="A4 display mockup showing a multi-stage filter envelope with marked stages"> | <img src="images/d05-filter-envelope-live-edit.png" width="366" alt="A4 editor capture showing a mini filter envelope and the current value in the edited encoder cell"> |
+
+Use the graph page for the full shape. On the knob page, turning an encoder briefly shows the current value in that cell and a mini envelope in the corner. The A4 sends the parameter change over MIDI as you turn.
+
+*Filter envelope graph mockup and emulator capture of live edit feedback.*
+
+## D‑05 Edit overview
+
+![Full D-05 editor mockup panel showing oscillator, filter, pitch, amp, EQ, chorus, and reverb pages, plus encoder and transport states](images/d05-editor-overview.png)
+
+*Editor mockups shown at enlarged display scale.*
+
+This alpha replaces the normal CV track controls. The patcher builds the hardware-tested firmware from your own copy of Elektron OS 1.56. The [manual](MANUAL.md) covers installation, MIDI setup, editing and saving Sounds and paired Kits.
 
 ## Requirements
 
