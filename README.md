@@ -2,7 +2,7 @@
 
 Play, sequence, and edit a Roland D‑05 from the Elektron Analog Four MKI’s CV track. D‑05 Edit draws the pitch, filter, and amp envelopes on the A4 display so you can see how the stages fit together.
 
-[Build the mod](#build) · [User manual](MANUAL.md)
+[Build the mod](#build) · [User manual](MANUAL.md) · [Companion app](#companion-app)
 
 ## See the envelope as you edit
 
@@ -21,6 +21,12 @@ Use the graph page for the full shape. On the knob page, turning an encoder brie
 *Editor mockups shown at enlarged display scale.*
 
 This alpha replaces the normal CV track controls. The patcher builds the hardware-tested firmware from your own copy of Elektron OS 1.56. The [manual](MANUAL.md) covers installation, MIDI setup, editing and saving Sounds and paired Kits.
+
+## Companion app
+
+[A4‑D05 Transfer](https://github.com/miker-os/A4-D05-Transfer) lets you browse Roland D‑05 and D‑50 patches, stage them in Pocket, and export Sounds or projects for the Analog Four MKI.
+
+![A4-D05 Transfer terminal showing the Roland patch library, selected Sounds in Pocket, and the Analog Four Sound Pool destination](images/a4-d05-transfer.png)
 
 ## Requirements
 
