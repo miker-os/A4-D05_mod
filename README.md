@@ -63,7 +63,6 @@ Use an existing output directory on a filesystem that supports hard links. The p
 ## Credits
 
 - Marcel Bierling (mischa85) for the bundled [SysEx repacker](https://github.com/mischa85/elektron-firmware-tool).
-- Artificial Energy (hugz202) for [AE Analog Four Mods](https://github.com/hugz202/AE-analog-four-mods), used in the separate A4 Remixer project.
 
 ## License
 
