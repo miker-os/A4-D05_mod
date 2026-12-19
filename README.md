@@ -1,4 +1,4 @@
-# A4‑D05 Mod `v0.1.0-alpha`
+# A4‑D05 Mod
 
 Play, sequence, and edit a Roland D‑05 from the Elektron Analog Four MKI’s CV track. D‑05 Edit draws the pitch, filter, and amp envelopes on the A4 display so you can see how the stages fit together.
 
@@ -66,6 +66,14 @@ Use an existing output directory on a filesystem that supports hard links. The p
 
 ## License
 
-The original A4‑D05 Mod sources and patcher are available under the [MIT License](LICENSE), copyright Mike. The bundled repacker carries [Marcel Bierling’s MIT license and copyright notice](elektron-firmware-tool/LICENSE).
+Copyright (c) 2026 Mike. The original A4‑D05 Mod and patcher source code on this branch is licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`).
 
-The repository contains source code. Supply your own Elektron OS 1.56 SysEx and generate the patched firmware locally.
+You can use the mod to make, perform, release, and sell your music. You can also modify and redistribute the code under the GPLv3 terms.
+
+### Closed-source licensing
+
+If you want to incorporate Mike’s A4‑D05 Mod or patcher code into a product you distribute under closed-source terms, contact [Mike](https://github.com/miker-os) about a separate paid commercial license. Describe the code you want to use, your product, and how you plan to distribute it. Closed-source distribution under this option requires a separate written agreement.
+
+### Bundled software
+
+Marcel Bierling’s bundled `elektron-firmware-tool` is available under its own [MIT license](elektron-firmware-tool/LICENSE). The commercial licensing option covers the A4‑D05 code Mike owns. The patcher uses a stock Elektron OS file you supply locally. Elektron’s firmware is subject to its own terms.
