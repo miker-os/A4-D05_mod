@@ -26,6 +26,8 @@ enum {
 };
 
 static uint8_t swallowed_key;
+static uint16_t bank_keys;
+static uint8_t edit_save;
 volatile uint8_t d05_panel_mode;
 uint8_t d05_panel_frame;
 uint16_t d05_panel_slot;
@@ -143,7 +145,7 @@ const char d05_clear_question[] = "CLEAR D05 SOUND?";
 const char d05_track_label[] = "D05";
 const char d05_channel_label[] = "TRACK D05 CHANNEL";
 
-static int cv_selected(void)
+int d05_cv_selected(void)
 {
     return current_track(track_model(stock_context())) == D05_CV;
 }
@@ -197,7 +199,7 @@ static void commit_sound(void)
         D05_PANEL_CLOSED : D05_PANEL_SAVE_FAILED;
 }
 
-static SAVE_CODE void adjust_save(int step)
+static void adjust_save(int step)
 {
     if (d05_panel_mode == D05_PANEL_DESTINATION) {
         store_on_drive = step > 0;
@@ -229,7 +231,7 @@ static SAVE_CODE void save_key(unsigned key, unsigned flags)
 {
     unsigned mode = d05_panel_mode;
     if (key == KEY_NO && !(flags & KEY_REPEAT)) {
-        d05_panel_mode = mode == D05_PANEL_STORE ? D05_PANEL_DESTINATION :
+        d05_panel_mode = mode == D05_PANEL_STORE ? (edit_save ? D05_PANEL_CLOSED : D05_PANEL_DESTINATION) :
             mode == D05_PANEL_OVERWRITE || mode == D05_PANEL_NAME ||
             mode == D05_PANEL_SAVE_FAILED ? D05_PANEL_STORE : D05_PANEL_CLOSED;
     } else if (key == KEY_YES && !(flags & KEY_REPEAT)) {
@@ -288,6 +290,19 @@ int d05_panel_key(void *view, const void *raw)
     unsigned key = event->key;
     unsigned pressed = event->flags & KEY_PRESS;
 
+    if (key < 16) {
+        unsigned bit = 1u << key;
+        if (bank_keys & bit) {
+            if (!pressed)
+                bank_keys &= ~bit;
+            return 1;
+        }
+        if (pressed && !(event->flags & (KEY_REPEAT | KEY_FUNC)) && d05_drive_focus()) {
+            bank_keys |= bit;
+            d05_select_bank(key);
+            return 1;
+        }
+    }
     if (swallowed_key && key == swallowed_key) {
         if (!pressed)
             swallowed_key = 0;
@@ -329,6 +344,8 @@ int d05_panel_key(void *view, const void *raw)
     }
 
     if (d05_cv_browser_visible()) {
+        if (key == 0x84 && active_drive_browser())
+            return 1;
         if (key == KEY_YES) {
             stock_copy(&browser_key, event, sizeof browser_key);
             browser_view = view;
@@ -337,17 +354,32 @@ int d05_panel_key(void *view, const void *raw)
     }
 
     if (key == KEY_D1 && (event->flags & (KEY_PRESS | KEY_FUNC | KEY_REPEAT)) == KEY_PRESS &&
-        !d05_active && stock_key_held(KEY_YES) && d05_track_view() && cv_selected()) {
-        store_on_drive = 0;
+        stock_key_held(KEY_YES) && d05_track_view() && (d05_active || d05_cv_selected())) {
+        edit_save = d05_active;
+        store_on_drive = edit_save && d05_last_drive;
         save_revision = d05_patch_revision;
         d05_panel_mode = d05_working_ready() ? D05_PANEL_DESTINATION : D05_PANEL_NO_PATCH;
+        if (edit_save && d05_panel_mode == D05_PANEL_DESTINATION) {
+            unsigned count = store_on_drive ? D05_DRIVE_SLOTS : D05_POOL_SLOTS;
+            unsigned start = store_on_drive ? d05_last_slot & ~255u : 0;
+            d05_panel_slot = d05_last_slot;
+            for (unsigned i = 0; i < count; ++i) {
+                unsigned slot = (start + i) % count;
+                if (!d05_library_slot_name(store_on_drive, slot) &&
+                    (!store_on_drive || d05_drive_slot_writable(slot))) {
+                    d05_panel_slot = slot;
+                    break;
+                }
+            }
+            d05_panel_mode = D05_PANEL_STORE;
+        }
         ++d05_panel_frame;
         swallowed_key = key;
         return 1;
     }
 
     if (!pressed || (event->flags & (KEY_REPEAT | KEY_FUNC)) != KEY_FUNC ||
-        !d05_track_view() || !cv_selected())
+        !d05_track_view() || !d05_cv_selected())
         return 0;
     if (key == KEY_D1 && !d05_active) {
         d05_open_cv_browser();
@@ -418,6 +450,8 @@ void SAVE_CODE d05_panel_draw(uint8_t *fb)
     case D05_PANEL_STORE: {
         unsigned limit = store_on_drive ? D05_DRIVE_SLOTS : D05_POOL_SLOTS;
         unsigned first = d05_panel_slot;
+        if (edit_save && first)
+            --first;
         if (first > limit - 4)
             first = limit - 4;
         for (unsigned row = 0; row < 4; ++row) {
@@ -428,6 +462,8 @@ void SAVE_CODE d05_panel_draw(uint8_t *fb)
             int selected = slot == d05_panel_slot;
             unsigned y = 1 + row*8;
             const char *name = d05_library_slot_name(store_on_drive, slot);
+            if (edit_save && !store_on_drive)
+                label[0] = ' ';
             option_row(fb, y, label, selected);
             d05_ui_text(fb, 34, y, name ? name : STOCK_LABEL_EMPTY, 15, !selected);
         }

@@ -17,8 +17,8 @@ BOOTSTRAP = slice(0x40226EE8 - BASE, 0x40233FC0 - BASE)
 BOOT_HASH = "24c04cc5000b893c4faf0bda2db559ce4971a1b3df91f612bcd5fb48dffb5924"
 MAIN_HASH = "cc19347b11d220aba73e4fd7203b2ce4e6d6d9553308d713648885682c714c26"
 STOCK_HASH = "cda4459d14bfba40635440ad9dfa8fc183e5317e5e3ffa7116704f307fdf7010"
-RELEASE_MAIN_HASH = "d1c65e0814d87c582e38d9f4de1e6af77a169ca6e4c6debba5c96a9c166d54a2"
-RELEASE_HASH = "8e6797f24754eedb494d41eb704d45da112d5260f125ff7a87f22f69dd0d08f3"
+RELEASE_MAIN_HASH = "e7cfb2d324f9de0d551a9f9304db3de9ea28c16ccd8c3cad5dc39426802af7fc"
+RELEASE_HASH = "58014242d3918ddce5d45e9027f744e0325e80a12cd8ff9a9108091ff34cf955"
 SECTION = "section_3_MAIN_OS.bin"
 # Object order and filenames also control the release linker layout.
 SOURCES = (
@@ -116,7 +116,7 @@ def compile_firmware(work):
         tools[name] = Path(executable).absolute()
 
     flags = (
-        "-mcpu=54418", "-msoft-float", "-Os", "-ffreestanding", "-fno-builtin",
+        "-mcpu=54418", "-msoft-float", "-Os", "-flto", "-ffunction-sections", "-fdata-sections", "-ffreestanding", "-fno-builtin",
         "-fno-pic", "-Wall", "-Wextra", "-DD05_FIRMWARE_COMPACT_ONLY", "-I", work,
     )
     objects = []
@@ -126,7 +126,8 @@ def compile_firmware(work):
         objects.append(obj)
 
     elf = work / "d05.elf"
-    run(work, tools["ld"], "-T", FIRMWARE / "firmware.ld", "-o", elf, *objects)
+    roots = [p.get("symbol",p["name"]) for p in json.loads((ROOT/"patches.json").read_text()) if p["kind"] in ("jump","call","pointer")]
+    run(work, tools["gcc"], *flags, "-nostdlib", "-Wl,--gc-sections", *["-Wl,-u,"+name for name in roots], "-Wl,-Map,link.map", "-T", FIRMWARE / "firmware.ld", "-o", elf, *objects)
     symbols = {}
     for line in run(work, tools["nm"], elf).splitlines():
         address, _, name = line.split()
@@ -152,6 +153,7 @@ def patch_main(work, stock, objcopy, elf, symbols):
                 f"Unexpected stock SHA-256 for {site}")
 
         if kind in ("call", "jump"):
+            require(symbols[name] % 2 == 0, f"Odd instruction target for {site}")
             opcode = b"\x4e\xb9" if kind == "call" else b"\x4e\xf9"
             replacement = opcode + symbols[name].to_bytes(4, "big") + nop * ((size - 6) // 2)
         elif kind == "pointer":
@@ -227,8 +229,8 @@ def main():
         help="Local stock SysEx (default: stock/Analog-Four_Analog-Keys_OS1.56.syx)",
     )
     parser.add_argument(
-        "--out", type=Path, default=ROOT / "out/D05_mod.syx",
-        help="New output SysEx path (default: out/D05_mod.syx)",
+        "--out", type=Path, default=ROOT / "out/A4-D05-Mod-v0.1.0-alpha.2.syx",
+        help="New output SysEx path (default: out/A4-D05-Mod-v0.1.0-alpha.2.syx)",
     )
     args = parser.parse_args()
     stock = args.stock.absolute()

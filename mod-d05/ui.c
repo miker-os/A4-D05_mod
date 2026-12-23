@@ -345,12 +345,14 @@ static void pen_switch(uint8_t *fb, unsigned x, unsigned y, unsigned value)
     }
 }
 
+static unsigned held_values;
+
 static void draw_cells(StockCanvas *canvas, unsigned track, unsigned subpage,
                        const D05Page *page)
 {
     for (unsigned i = 0; i < page->count; ++i) {
         const D05Param *param = &page->params[i];
-        if (!param->label)
+        if (!param->label[0])
             continue;
         int x = 56 + 15 * (i % 5), y = 16 * (i / 5);
         unsigned value = value_at(track, page, i);
@@ -358,21 +360,22 @@ static void draw_cells(StockCanvas *canvas, unsigned track, unsigned subpage,
         char shown[5];
         int pen = subpage == D05_PENV_KNOBS_PAGE && i == D05_PENV_SWITCH;
         int editing = d05_edit_slot == i + 1;
-        if (editing) {
-            value = d05_edit_value;
+        if (editing || held_values) {
+            if (editing)
+                value = d05_edit_value;
             if (pen) {
                 name = value ? "+" : "OFF";
-            } else if (!(subpage == D05_OSC1_PAGE && i == D05_OSC1_STR) &&
-                       !(track == D05_FX && subpage == D05_REV_PAGE && i == D05_REV_ROUTING)) {
+            } else if (held_values || (!(subpage == D05_OSC1_PAGE && i == D05_OSC1_STR) &&
+                       !(track == D05_FX && subpage == D05_REV_PAGE && i == D05_REV_ROUTING))) {
                 d05_format_value(param, value, shown);
-                if (!shown[0] || !shown[1] || !shown[2] || !shown[3])
+                if (held_values || !shown[0] || !shown[1] || !shown[2] || !shown[3])
                     name = shown;
             }
         }
         int width = 0;
-        while (width < 3 && name[width])
+        while (width < (held_values && name == shown ? 4 : 3) && name[width])
             ++width;
-        d05_ui_stock_text(canvas->pixels, x - (4 * width - 1) / 2, y, name, width);
+        d05_ui_stock_text(canvas->pixels, (width == 4 && x == 116) ? 107 : x - (4 * width - 1) / 2, y, name, width);
 
         if (pen)
             pen_switch(canvas->pixels, x - 5, y + 6, value);
@@ -385,37 +388,12 @@ static void draw_cells(StockCanvas *canvas, unsigned track, unsigned subpage,
     }
 }
 
-static void stock_status(StockCanvas *canvas, unsigned track)
+static void volume_meter(uint8_t *fb)
 {
-    uint8_t *fb = canvas->pixels;
-    /* Draw the persistent track and transport layers from the stock host.
-       Transient stock dialogs have their own views and can cover this pane. */
-    const uint8_t *view = *(const uint8_t *volatile *)0x415cba68;
-    uint8_t *host = view ? *(uint8_t *const *)(view + 44) : 0;
-    if (host) {
-        uint32_t lock;
-        ((void (*)(void *, void *))0x401386c2)(&lock, host + 4);
-        ((void (*)(const void *, StockCanvas *))0x400bc8a0)(view, canvas);
-        for (const uint8_t *node = *(const uint8_t **)(host + 28);
-             node != host + 20; node = *(const uint8_t *const *)node) {
-            const void *layer = *(const void *const *)(node + 8);
-            if (*(const uintptr_t *)layer == 0x40170d28) {
-                ((void (*)(const void *, StockCanvas *))0x4002bd2e)(layer, canvas);
-                break;
-            }
-        }
-        ((void (*)(void *))0x4012e3bc)(&lock);
-    }
-    for (unsigned x = 49; x < LCD_WIDTH; ++x)
-        for (unsigned byte = 0; byte < 4; ++byte)
-            fb[4 * x + byte] = 0;
-    clear_rect(fb, 32, 0, 49, 9);
-    clear_rect(fb, 0, 16, 49, 25);
-    clear_rect(fb, 32, 25, 49, 32);
-    if (track < D05_FX) {
+    if (d05_ready) {
         /* Same native four-column meter and 8/127 fill steps as TRK. */
         clear_rect(fb, 0, 0, 4, 16);
-        unsigned value = d05_patch[d05_address(track, &d05_partial_level)];
+        unsigned value = d05_patch[d05_address(0, &d05_patch_volume)];
         unsigned level = (127 * (value > 100 ? 100 : value) + 50) / 100;
         unsigned height = (level + 4) / 8;
         for (unsigned y = 0; y < 16; ++y) {
@@ -431,11 +409,41 @@ static void stock_status(StockCanvas *canvas, unsigned track)
     }
 }
 
+void d05_compose(void *host, StockCanvas *canvas)
+{
+    ((void (*)(void *, StockCanvas *))0x40060726)(host, canvas);
+    if (!d05_active && d05_editor_draws() && d05_cv_selected())
+        volume_meter(canvas->pixels);
+}
+
+
+
+static void stock_status(StockCanvas *canvas)
+{
+    uint8_t *fb = canvas->pixels;
+    /* Draw the persistent track and transport layers from the stock host.
+       Transient stock dialogs have their own views and can cover this pane. */
+    const uint8_t *view = *(const uint8_t *volatile *)0x415cba68;
+    uint8_t *host = view ? *(uint8_t *const *)(view + 44) : 0;
+    if (host) {
+        /* Compose all native layers including the Pattern/chain strip. */
+        host[32] = 1;
+        ((void (*)(void *, StockCanvas *))0x40060726)(host, canvas);
+    }
+    for (unsigned x = 49; x < LCD_WIDTH; ++x)
+        for (unsigned byte = 0; byte < 4; ++byte)
+            fb[4 * x + byte] = 0;
+    clear_rect(fb, 32, 0, 49, 9);
+    clear_rect(fb, 0, 16, 49, 25);
+
+    volume_meter(fb);
+}
+
 static void kit_strip(uint8_t *fb, unsigned track, unsigned subpage, const char *partial,
                       const D05Page *page)
 {
     const char *audition = d05_audition_name();
-    if (d05_edit_slot && track == D05_FX && (subpage == D05_REV_PAGE || subpage == D05_CHR_PAGE)) {
+    if (d05_edit_slot && d05_edit_slot != D05_LEVEL_EDIT && track == D05_FX && (subpage == D05_REV_PAGE || subpage == D05_CHR_PAGE)) {
         unsigned type = D05_REV_TYPE;
         if (subpage == D05_CHR_PAGE)
             type = d05_edit_slot > D05_CHR_LOWER_TYPE ? D05_CHR_LOWER_TYPE : D05_CHR_UPPER_TYPE;
@@ -443,7 +451,7 @@ static void kit_strip(uint8_t *fb, unsigned track, unsigned subpage, const char 
         d05_ui_stock_text(fb, 2, 18, name, 12);
     } else if (d05_edit_slot == D05_LEVEL_EDIT) {
         char value[5];
-        d05_format_value(&d05_partial_level, d05_edit_value, value);
+        d05_format_value(&d05_patch_volume, d05_edit_value, value);
         d05_ui_stock_text(fb, 2, 18, "LEVEL:", 6);
         d05_ui_stock_text(fb, 30, 18, value, 3);
     } else if (d05_edit_slot == D05_PARTIAL_SELECTED) {
@@ -488,7 +496,7 @@ static void draw_page(uint8_t *fb, unsigned track, unsigned subpage,
         "FX", "LOFX", "UPFX", "PLAY", "TUNE", "MIDI", "EQ", "REV", "CHR",
     };
     StockCanvas canvas = CANVAS(fb);
-    stock_status(&canvas, track);
+    stock_status(&canvas);
     kit_strip(fb, track, subpage, partial, page);
     if (track >= D05_FX) {
         badge(&canvas, common_titles[subpage], 0, 1);
@@ -522,11 +530,12 @@ static void draw_page(uint8_t *fb, unsigned track, unsigned subpage,
     const int mini = cell_edit && !graph && (tvf || tva ||
                      (pitch && d05_edit_slot != D05_PENV_SWITCH + 1) ||
                      subpage == D05_FILTER_PAGE);
-    if (osc1 && d05_edit_slot == D05_OSC1_STR + 1) {
-        clear_rect(fb, 0, 0, 32, 16);
-        structure_icon(&canvas, d05_edit_value, 1);
+    if (osc1) {
+        StockCanvas inset = CANVAS(fb);
+        inset.pixels += 92 * 4;
+        structure_icon(&inset, value_at(track, page, D05_OSC1_STR), 1);
     }
-    if (graph || mini) {
+    if (!held_values && (graph || mini)) {
         Point points[7];
         const D05Page *env = subpage == D05_FILTER_PAGE ?
                              d05_page(track, D05_TVF_ENVELOPE_PAGE) : page;
@@ -538,7 +547,7 @@ static void draw_page(uint8_t *fb, unsigned track, unsigned subpage,
             clear_rect(fb, 0, 0, 32, 16);
         draw_envelope_shape(fb, points, pitch ? 6 : 7, pitch ? 16 : 28, mini, pitch);
     }
-    if (!graph)
+    if (!graph || held_values)
         draw_cells(&canvas, track, subpage, page);
 }
 
@@ -604,6 +613,13 @@ int d05_redraw_editor(volatile uint8_t *host, unsigned was_editor)
         was_editor = 0;
         last_menu = 0;
     }
+    unsigned held = 0;
+    for (unsigned key = 0x30; key <= 0x38; ++key)
+        held |= ((unsigned (*)(unsigned))0x40062872)(key);
+    if (held != held_values) {
+        held_values = held;
+        was_editor = 0;
+    }
     EditorFrame next;
     next.status = d05_storage_status;
     next.ready = d05_ready;
@@ -617,8 +633,7 @@ int d05_redraw_editor(volatile uint8_t *host, unsigned was_editor)
     next.edit_group = next.edit_slot ? d05_edit_group : 0;
     next.edit_targets = next.edit_slot ? d05_edit_targets : 0;
 
-    /* The native compositor consumes this bit. D-05 draws instead, so
-       consume it before rendering and leave later invalidations pending. */
+    /* Stock invalidations include tempo, transport and Pattern changes. */
     volatile uint8_t *dirty = host ? host + 32 : 0;
     const int stock_changed = dirty && *dirty;
     if (stock_changed)

@@ -27,4 +27,6 @@ void d05_ui_pixel(uint8_t *fb, unsigned x, unsigned y, unsigned color);
 void d05_ui_text(uint8_t *fb, unsigned x, unsigned y, const char *label,
                  unsigned limit, unsigned color);
 
+int d05_cv_selected(void);
+
 #endif

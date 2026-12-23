@@ -1,5 +1,7 @@
 # A4‑D05 Mod
 
+**v0.1.0-alpha.2** · [Changelog](CHANGELOG.md)
+
 Play, sequence, and edit a Roland D‑05 from the Elektron Analog Four MKI’s CV track. D‑05 Edit draws the pitch, filter, and amp envelopes on the A4 display so you can see how the stages fit together.
 
 [Build the mod](#build) · [User manual](MANUAL.md) · [Companion app](#companion-app)
@@ -24,7 +26,7 @@ This alpha replaces the normal CV track controls. The patcher builds the hardwar
 
 ## Companion app
 
-[A4‑D05 Transfer](https://github.com/miker-os/A4-D05-Transfer) lets you browse Roland D‑05 and D‑50 patches, stage them in Pocket, and export Sounds or projects for the Analog Four MKI.
+[A4‑D05 Transfer](https://github.com/miker-os/A4-D05-Transfer) lets you browse Roland D‑05 and D‑50 patches, stage them in Pocket, and export Sounds or projects for the Analog Four MKI. A compatible Transfer build can preview a Sound through A4 MIDI OUT over DIN.
 
 ![A4-D05 Transfer terminal showing the Roland patch library, selected Sounds in Pocket, and the Analog Four Sound Pool destination](images/a4-d05-transfer.png)
 
@@ -41,23 +43,23 @@ The default toolchain prefix is `~/.local/m68k-elf/bin/m68k-elf-`. Set `M68K_PRE
 Place your stock file at `stock/Analog-Four_Analog-Keys_OS1.56.syx`. From this directory, run:
 
 ```sh
-./d05-patch --out out/A4-D05-Mod-v0.1.0-alpha.syx
+./d05-patch --out out/A4-D05-Mod-v0.1.0-alpha.2.syx
 ```
 
-The verified firmware is written to `out/A4-D05-Mod-v0.1.0-alpha.syx`. Run the command from the patcher folder so the relative output path resolves correctly. Git ignores firmware files in both folders.
+The verified firmware is written to `out/A4-D05-Mod-v0.1.0-alpha.2.syx`. Run the command from the patcher folder so the relative output path resolves correctly. Git ignores firmware files in both folders.
 
 To use different paths, pass `--stock` and `--out`.
 
 ```sh
-./d05-patch --stock /path/to/Analog-Four_Analog-Keys_OS1.56.syx --out /path/to/A4-D05-Mod-v0.1.0-alpha.syx
+./d05-patch --stock /path/to/Analog-Four_Analog-Keys_OS1.56.syx --out /path/to/A4-D05-Mod-v0.1.0-alpha.2.syx
 ```
 
 Use an existing output directory on a filesystem that supports hard links. The patcher refuses existing destinations, including links to the stock input. It uses a temporary build directory and writes the requested file only after the repacked image matches the verified release hash.
 
-**A4‑D05 Mod `v0.1.0-alpha` firmware SHA‑256**
+**A4‑D05 Mod `v0.1.0-alpha.2` firmware SHA‑256**
 
 ```text
-8e6797f24754eedb494d41eb704d45da112d5260f125ff7a87f22f69dd0d08f3
+58014242d3918ddce5d45e9027f744e0325e80a12cd8ff9a9108091ff34cf955
 ```
 
 ## Source layout

@@ -54,8 +54,11 @@ static struct {
     uint8_t search_active;
 } stock_browser_state;
 
+unsigned d05_last_drive = 1, d05_last_slot;
+static unsigned visited;
 static uint8_t *cv_browser(void);
 static void restore_stock_browser(uint8_t *browser);
+static void select_slot(uint8_t *browser, unsigned slot);
 
 int d05_current_kit_index(void)
 {
@@ -454,6 +457,11 @@ int d05_cv_sound_view(void)
 int d05_update_cv_browser(void)
 {
     if (d05_cv_browser_active && d05_track_view()) {
+        uint8_t *browser = cv_browser();
+        d05_last_drive = active_model(browser) == *(void **)(browser + 2032);
+        unsigned slot = browser_selection(browser);
+        d05_last_slot = model_is_typed(browser, slot) ? slot : 0;
+        visited = 1;
         d05_cv_browser_active = 0;
         restore_stock_browser(cv_browser());
     }
@@ -516,7 +524,11 @@ static void restore_stock_browser(uint8_t *browser)
     browser[2052] = stock_browser_state.search_active;
     refresh_browser(browser);
 
-    unsigned slot = stock_browser_state.slot;
+    select_slot(browser, stock_browser_state.slot);
+}
+
+static void select_slot(uint8_t *browser, unsigned slot)
+{
     unsigned limit = active_model(browser) == *(void **)(browser + 2032) ?
         D05_DRIVE_SLOTS : D05_POOL_SLOTS;
     if (slot < limit) {
@@ -524,6 +536,30 @@ static void restore_stock_browser(uint8_t *browser)
         if (row >= 0) {
             const uintptr_t *methods = *(const uintptr_t **)browser;
             ((void (*)(void *, int, int))methods[7])(browser, row, 1);
+        }
+    }
+}
+
+int active_drive_browser(void)
+{
+    if (!d05_cv_browser_visible())
+        return 0;
+    uint8_t *browser = cv_browser();
+    return active_model(browser) == *(void **)(browser + 2032);
+}
+
+int d05_drive_focus(void)
+{
+    return active_drive_browser() && ((unsigned (*)(unsigned))0x40062872)(0x84);
+}
+
+void d05_select_bank(unsigned bank)
+{
+    uint8_t *browser = cv_browser();
+    for (unsigned slot = bank * 256; slot < (bank + 1) * 256; ++slot) {
+        if (drive_is_typed(slot) && ((int *)(browser + 18448))[slot] >= 0) {
+            select_slot(browser, slot);
+            break;
         }
     }
 }
@@ -540,8 +576,12 @@ void d05_open_cv_browser(void)
     browser[2024] = 0;
     browser[2026] = 1;
     browser[2052] = 0;
+    if (visited)
+        *(void **)(browser + 2040) = *(void **)(browser + (d05_last_drive ? 2032 : 2036));
     refresh_browser(browser);
     d05_cv_browser_active = show_child(view, view + 128, 1);
     if (!d05_cv_browser_active)
         restore_stock_browser(browser);
+    else if (visited && model_is_typed(browser, d05_last_slot))
+        select_slot(browser, d05_last_slot);
 }

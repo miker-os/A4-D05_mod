@@ -36,8 +36,8 @@ static struct {
 } piano[PIANO_KEYS];
 volatile uint8_t d05_arp_held, d05_live_arp_velocity;
 
-/* The stock panel source (128) enters the live voice/ARP engine without
-   sending an unarpeggiated track MIDI event. */
+/* Stock panel source 128 enters the live voice engine, including the
+   live recorder, without queuing a duplicate track MIDI message. */
 #define stock_panel_note_on ((void (*)(unsigned, unsigned, unsigned, unsigned, unsigned, int))0x40064f1c)
 #define stock_panel_note_off ((void (*)(unsigned, unsigned, unsigned))0x40064c4e)
 #define stock_pattern_index ((unsigned (*)(void))0x400779b6)
@@ -188,6 +188,7 @@ static uint8_t recall_active, recall_gap;
 
 enum {
     USB_AUDITION_VERSION = 1, USB_AUDITION_LOAD = 1, USB_AUDITION_REPLY = 2,
+    USB_AUDITION_FORWARD = 3,
     USB_APPLIED = 0, USB_INVALID, USB_NO_KIT, USB_BUSY,
     USB_ROUTE = 2, USB_AUTO_ROUTE = 4,
     USB_RECORD_START = 9,
@@ -199,7 +200,7 @@ _Static_assert(D05_SOUND_RECORD_SIZE % 7 == 0, "USB Sound uses full seven-byte g
    and publishes it only after validation on that task. */
 static struct {
     uint8_t record[D05_SOUND_RECORD_SIZE];
-    uint8_t token_hi, token_lo;
+    uint8_t token_hi, token_lo, forward;
     unsigned kit, project_generation;
 } usb_audition;
 static volatile uint8_t usb_audition_pending;
@@ -248,6 +249,7 @@ int PANEL_CODE d05_piano_on(void *view, unsigned key, unsigned note, unsigned ve
             stock_panel_note_on(D05_CV, note, velocity, 128, 0, -1);
         } else {
             piano[key].state = KEY_PLAYING;
+            stock_panel_note_on(D05_CV, note, velocity, 128, 0, -1);
             send_voice_midi(0x90 | channel, note, velocity);
         }
     }
@@ -262,6 +264,7 @@ static void PANEL_CODE release_piano_note(unsigned key)
         stock_panel_note_off(D05_CV, piano[key].note, 128);
     } else if (piano[key].state == KEY_PLAYING) {
         piano[key].state = KEY_CONSUMED;
+        stock_panel_note_off(D05_CV, piano[key].note, 128);
         send_voice_midi(0x80 | piano[key].channel, piano[key].note, 0);
     }
 }
@@ -282,6 +285,7 @@ static void release_external_note(unsigned note, unsigned velocity)
     if (!(held & EXTERNAL_PLAYING))
         return;
     external_note[note] = held & ~EXTERNAL_PLAYING;
+    stock_panel_note_off(D05_CV, note, 128);
     send_voice_midi(0x80 | ((held >> 4) & 15), note, velocity);
 }
 
@@ -313,6 +317,7 @@ static int external_auto_note(const uint8_t *message, unsigned route)
     if ((held & EXTERNAL_PLAYING) && ((held >> 4) & 15) != channel)
         release_external_note(note, 0);
     if (channel < 16) {
+        stock_panel_note_on(D05_CV, note, velocity, 128, 0, -1);
         send_voice_midi(0x90 | channel, note, velocity);
         external_note[note] = EXTERNAL_HELD | EXTERNAL_PLAYING | (channel << 4) | input;
         if (!d05_active)
@@ -335,8 +340,13 @@ int d05_external_midi(const uint8_t *message, unsigned length, unsigned route)
     if (status == 0x80 || status == 0x90) {
         if (!dedicated_cv)
             return external_auto_note(message, route);
-        if (receive_notes)
+        if (receive_notes) {
+            if (status == 0x90 && message[2])
+                stock_panel_note_on(D05_CV, message[1], message[2], 128, 0, -1);
+            else
+                stock_panel_note_off(D05_CV, message[1], 128);
             send_voice_midi(status | channel, message[1], message[2]);
+        }
         return 1;
     }
 
@@ -576,9 +586,26 @@ static void service_gestures(void)
         exit_to_track(trk_view, &trk_event, held_editor_key - TRACK_KEY);
 }
 
-int d05_key(void *view, KeyEvent *event)
+int PANEL_CODE d05_key(void *view, KeyEvent *event)
 {
-    const unsigned key = event->key, flags = event->flags;
+    const unsigned key = event->key;
+    unsigned flags = event->flags;
+    static unsigned page_tap, page_start;
+    /* Tapping the current page cycles its variants. A hold inspects it. */
+    if (key == page_tap && page_tap && (flags & KEY_UP)) {
+        page_tap = 0;
+        if (!d05_active || elapsed_panel_ticks(page_start) >= HOLD_TICKS)
+            return 1;
+        flags = KEY_DOWN;
+    } else if (d05_active && key >= 0x30 && key <= 0x38 && (flags & KEY_DOWN) &&
+               d05_track < D05_FX && d05_track_view() && !d05_panel_mode &&
+               key == 0x30 + d05_page_led(d05_track, d05_subpage, d05_env_knobs) / 2) {
+        if (!(flags & KEY_REPEAT)) {
+            page_tap = key;
+            page_start = panel_ticks;
+        }
+        return 1;
+    }
     if (key == CV_KEY && (flags & KEY_UP) && cv_state == CV_TRANSPOSE) {
         cv_state = CV_IDLE;
         return 1;
@@ -689,6 +716,8 @@ int d05_key(void *view, KeyEvent *event)
         exit_to_track(view, event, editor_origin);
         return 1;
     }
+    if (key >= 0x30 && key <= 0x38 && (flags & KEY_REPEAT))
+        return 1;
     if (d05_track == D05_FX && !(flags & KEY_FUNC) && (key == 0x35 || key == 0x37)) {
         /* On FX, the physical FILTERS and ENV buttons are CHORUS and REVERB. */
         d05_subpage = key == 0x35 ? D05_CHR_PAGE : D05_REV_PAGE;
@@ -752,8 +781,9 @@ int d05_encoder(unsigned index, int delta, unsigned coarse)
 {
     if (d05_panel_encoder(delta))
         return 1;
-    if (!d05_active || d05_cv_sound_view() || index > D05_LEVEL_ENCODER ||
-        (index == D05_LEVEL_ENCODER && d05_track >= D05_FX) || !d05_editor_view())
+    if (d05_cv_sound_view() || index > D05_LEVEL_ENCODER || !d05_editor_view() ||
+        (!d05_active && (index != D05_LEVEL_ENCODER ||
+         current_track(track_model(stock_context())) != D05_CV)))
         return 0;
     if (!d05_working_ready())
         return 1;
@@ -763,8 +793,8 @@ int d05_encoder(unsigned index, int delta, unsigned coarse)
     if ((!level && index >= page->count) || !delta)
         return 1;
 
-    const D05Param *param = level ? &d05_partial_level : &page->params[index];
-    if (!param->label)
+    const D05Param *param = level ? &d05_patch_volume : &page->params[index];
+    if (!param->label[0])
         return 1;
     unsigned track = d05_track;
     unsigned address = d05_address(track, param);
@@ -805,6 +835,10 @@ int d05_encoder(unsigned index, int delta, unsigned coarse)
         }
         if ((unsigned)value != old)
             queue_edit(address, value);
+        if (!d05_active) {
+            uint8_t *view = *(uint8_t **)0x415cba68;
+            (*(volatile uint8_t **)(view + 44))[32] = 1;
+        }
         return 1;
     }
     for (unsigned target = 0; target < D05_FX; ++target) {
@@ -834,7 +868,8 @@ static PANEL_CODE void usb_audition_ack(uint8_t token_hi, uint8_t token_lo, uint
 static PANEL_CODE int usb_audition_receive(const uint8_t *p, unsigned len)
 {
     if (len < 10 || p[0] != 0xf0 || p[1] != 0x7d || p[2] != 'D' || p[3] != '0' ||
-        p[4] != '5' || p[6] != USB_AUDITION_LOAD || (p[7] | p[8]) & 0x80)
+        p[4] != '5' || (p[6] != USB_AUDITION_LOAD && p[6] != USB_AUDITION_FORWARD) ||
+        (p[7] | p[8]) & 0x80)
         return 0;
     unsigned sum = 0, high_bits = 0;
     if (len == USB_LOAD_SIZE)
@@ -857,6 +892,7 @@ static PANEL_CODE int usb_audition_receive(const uint8_t *p, unsigned len)
     d05_working_kit_name(&usb_audition.kit);
     usb_audition.token_hi = p[7];
     usb_audition.token_lo = p[8];
+    usb_audition.forward = p[6] == USB_AUDITION_FORWARD;
     p += USB_RECORD_START;
     for (unsigned i = 0; i < D05_SOUND_RECORD_SIZE; i += 7, p += 8)
         for (unsigned j = 0; j < 7; ++j)
@@ -885,6 +921,13 @@ static PANEL_CODE void usb_audition_tick(void)
     else {
         d05_resume_audition();
         status = USB_APPLIED;
+        if (usb_audition.forward) {
+            /* The panel task owns the Browser recall queue and staging buffer. */
+            if (d05_send_working_patch())
+                d05_show_status(audition_name);
+            else
+                status = USB_BUSY;
+        }
     }
     uint8_t token_hi = usb_audition.token_hi, token_lo = usb_audition.token_lo;
     usb_audition_pending = 0;

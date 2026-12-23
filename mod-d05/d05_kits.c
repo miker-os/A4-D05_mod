@@ -31,12 +31,16 @@ _Static_assert(LEGACY+LEGACY_BYTES <= BANK_BYTES, "bank capacity");
 _Static_assert(RETAINED_SLICE <= BANK_BYTES && RETAINED_SLICE % 64 == 0,
                "retained read buffer and SHA-256 alignment");
 
-static uint8_t bank[BANK_BYTES] __attribute__((aligned(16)));
+static uint8_t bank[SECTOR] __attribute__((aligned(16)));
 static uint8_t journal[4*SECTOR] __attribute__((aligned(16)));
 static uint8_t scratch[SECTOR] __attribute__((aligned(16)));
+static uint8_t pages[2*SECTOR] __attribute__((aligned(16)));
+static uint8_t scan[RETAINED_SLICE] __attribute__((aligned(16)));
+static uint8_t archive[LEGACY_BYTES] __attribute__((aligned(16)));
+static volatile unsigned activation;
 static uint8_t working[D05_SOUND_RECORD_SIZE];
 static uint8_t binding[32];
-static uint8_t durable, blocked, retry_initial, unsaved_bank;
+static uint8_t durable, blocked, retry_initial;
 static void *home_drive;
 static unsigned home_sector;
 typedef struct {
@@ -300,12 +304,19 @@ static PANEL void seal_header(void)
     put_word(bank+HEADER_CRC, crc32(bank, HEADER_CRC));
 }
 
-static PANEL void seal_bank(void)
+/* Fold complete sectors in wire order, substituting the staged redo pages. */
+static PANEL int body_crc(unsigned first, unsigned count, uint32_t *crc)
 {
-    put_word(bank+BODY_CRC, crc32(bank+SECTOR, BANK_BYTES-SECTOR));
-    put_word(bank+DRAFT_CRC, crc32(bank+WORKING, D05_SOUND_RECORD_SIZE));
-    put_word(bank+LEGACY_CRC, crc32(bank+LEGACY, LEGACY_BYTES));
-    seal_header();
+    *crc = 0;
+    for (unsigned page = 1; page < 49; ++page) {
+        const uint8_t *source = scratch;
+        if (page >= first && page-first < count)
+            source = journal+(page-first+2)*SECTOR;
+        else if (read(home_drive, home_sector+BANK_SECTOR+page, SECTOR, scratch))
+            return 0;
+        *crc = sector_crc(*crc, source, SECTOR);
+    }
+    return 1;
 }
 
 static PANEL int valid_header(const uint8_t *p)
@@ -315,12 +326,7 @@ static PANEL int valid_header(const uint8_t *p)
            word(p+HEADER_CRC) == crc32(p, HEADER_CRC);
 }
 
-static PANEL int valid_bank(void)
-{
-    return valid_header(bank) && identical(bank+BINDING, binding, sizeof binding) &&
-           word(bank+BODY_CRC) == crc32(bank+SECTOR, BANK_BYTES-SECTOR) &&
-           word(bank+LEGACY_CRC) == crc32(bank+LEGACY, LEGACY_BYTES);
-}
+
 
 static PANEL void make_header(void)
 {
@@ -331,7 +337,7 @@ static PANEL void make_header(void)
     put_word(bank+16, 1);
     bank[OWNER] = 255;
     copy_bytes(bank+BINDING, binding, sizeof binding);
-    seal_bank();
+    seal_header();
 }
 
 /* The intent sector is written after the redo payload for normal saves.
@@ -402,9 +408,37 @@ static PANEL int initial_write(void *drive, unsigned sector)
     make_intent(INITIAL, 0, 0, 0);
     if (write_checked(drive, sector+JOURNAL_SECTOR, journal))
         return 0;
-    for (unsigned i = 1; i < 49; ++i)
-        if (write_checked(drive, sector+BANK_SECTOR+i, bank+i*SECTOR))
+    uint32_t crc = 0;
+    for (unsigned page = 1; page < 49; ++page) {
+        unsigned offset = page*SECTOR;
+        if (durable) {
+            if (read(home_drive, home_sector+BANK_SECTOR+page, SECTOR, pages))
+                return 0;
+        } else {
+            zero_bytes(pages, SECTOR);
+            for (unsigned i = 0; i < SECTOR; ++i) {
+                unsigned pos = offset+i;
+                if (pos >= LEGACY && pos < LEGACY+LEGACY_BYTES)
+                    pages[i] = archive[pos-LEGACY];
+                else if (pos >= WORKING && pos < LEGACY && bank[DRAFT_FLAGS])
+                    pages[i] = archive[16+2*D05_SOUND_RECORD_SIZE+pos-WORKING];
+            }
+        }
+        crc = sector_crc(crc, pages, SECTOR);
+        if (write_checked(drive, sector+BANK_SECTOR+page, pages))
             return 0;
+    }
+    put_word(bank+BODY_CRC, crc);
+    if (!durable) {
+        put_word(bank+LEGACY_CRC, crc32(archive, LEGACY_BYTES));
+        if (bank[DRAFT_FLAGS])
+            put_word(bank+DRAFT_CRC, crc32(archive+16+2*D05_SOUND_RECORD_SIZE, D05_SOUND_RECORD_SIZE));
+        else {
+            zero_bytes(pages, D05_SOUND_RECORD_SIZE);
+            put_word(bank+DRAFT_CRC, crc32(pages, D05_SOUND_RECORD_SIZE));
+        }
+    }
+    seal_header();
     return !write_checked(drive, sector+BANK_SECTOR, bank) && !clear_intent(drive, sector);
 }
 
@@ -427,19 +461,23 @@ static PANEL int stage_pages(void *drive, unsigned sector, unsigned first, unsig
                              const uint8_t *old_binding)
 {
     copy_bytes(journal+SECTOR, bank, SECTOR);
-    for (unsigned i = 0; i < count; ++i)
-        copy_bytes(journal+(i+2)*SECTOR, bank+(first+i)*SECTOR, SECTOR);
     make_intent(PAGES, first, count, old_binding);
     return write(drive, sector+JOURNAL_SECTOR+1, (count+1)*SECTOR, journal+SECTOR) ||
            write_checked(drive, sector+JOURNAL_SECTOR, journal);
 }
 
-static PANEL int commit_pages(unsigned offset, unsigned bytes)
+static PANEL int commit_pages(unsigned first, unsigned count)
 {
+    uint32_t crc;
+    if (count) {
+        if (!body_crc(first, count, &crc)) {
+            blocked = 1;
+            return 0;
+        }
+        put_word(bank+BODY_CRC, crc);
+    }
     put_word(bank+16, word(bank+16)+1);
-    seal_bank();
-    unsigned first = offset/SECTOR;
-    unsigned count = bytes ? (offset+bytes-1)/SECTOR-first+1 : 0;
+    seal_header();
     if (!stage_pages(home_drive, home_sector, first, count, 0) && !write_redo(home_drive, home_sector))
         return 1;
     blocked = 1;
@@ -450,7 +488,8 @@ void PANEL d05_kits_reset(void)
 {
     home_drive = 0;
     home_sector = 0;
-    durable = blocked = retry_initial = unsaved_bank = 0;
+    ++activation;
+    durable = blocked = retry_initial = 0;
     applied_kit = retained_slot = -1;
     retained_offset = 0;
     reload_pending = 0;
@@ -469,26 +508,19 @@ unsigned PANEL d05_kit_enabled(unsigned slot)
     return !d05_kit_loading() && !blocked && slot < D05_KIT_SLOTS && bit(ENABLE, slot);
 }
 
-const uint8_t *PANEL d05_kit_record(unsigned slot)
-{
-    if (d05_kit_loading() || blocked || slot >= D05_KIT_SLOTS || !bit(PRESENT, slot))
-        return 0;
-    const uint8_t *record = bank+record_offset(slot);
-    return word(bank+RECORD_CRC+4*slot) == crc32(record,D05_SOUND_RECORD_SIZE) &&
-           valid_record(record) ? record : 0;
-}
+
 
 const uint8_t *PANEL d05_legacy_record(unsigned index)
 {
     if (d05_kit_loading() || !(bank[ARCHIVE_FLAGS] & 1) || index >= 3)
         return 0;
-    const uint8_t *record = bank+LEGACY+16+index*D05_SOUND_RECORD_SIZE;
+    const uint8_t *record = archive+16+index*D05_SOUND_RECORD_SIZE;
     return valid_record(record) ? record : 0;
 }
 
 unsigned PANEL d05_legacy_selected(void)
 {
-    return bank[LEGACY+5];
+    return archive[5];
 }
 
 int PANEL d05_kit_set_working(const uint8_t *record)
@@ -500,42 +532,55 @@ int PANEL d05_kit_set_working(const uint8_t *record)
     return 1;
 }
 
-int PANEL d05_kit_enable(unsigned slot, int enabled)
+static PANEL void *lock_home(void)
 {
-    if (slot >= D05_KIT_SLOTS || blocked || d05_kit_loading() || (home_sector && !materialize()))
+    void *drive = home_drive;
+    if (!drive)
         return 0;
-    set_bit(ENABLE, slot, enabled);
-    if (!home_sector) {
-        unsaved_bank = 1;
-        if (!enabled)
-            d05_resume_discard();
-        return 1;
-    }
-    if (!commit_pages(0, 0)) {
-        set_bit(ENABLE, slot, !enabled);
+    void *lock = (uint8_t *)drive+0x24e78;
+    return try_drive_lock(lock) ? lock : 0;
+}
+
+int PANEL __attribute__((noinline)) d05_kit_enable(unsigned slot, int enabled)
+{
+    if (slot >= D05_KIT_SLOTS || blocked || d05_kit_loading())
         return 0;
+    void *lock = lock_home();
+    if (!lock)
+        return 0;
+    int success = materialize();
+    if (success) {
+        set_bit(ENABLE, slot, enabled);
+        success = commit_pages(0, 0);
     }
-    if (!enabled)
+    unlock_drive(lock);
+    if (success && !enabled)
         d05_resume_discard();
-    return 1;
+    return success;
 }
 
 static PANEL int save_record(unsigned slot, const uint8_t *record, int enable)
 {
-    if (slot >= D05_KIT_SLOTS || !valid_record(record) || blocked || d05_kit_loading() ||
-        (home_sector && !materialize()))
+    if (slot >= D05_KIT_SLOTS || !valid_record(record) || blocked || d05_kit_loading())
+        return 0;
+    void *lock = lock_home();
+    if (!lock)
         return 0;
     unsigned offset = record_offset(slot);
-    copy_bytes(bank+offset, record, D05_SOUND_RECORD_SIZE);
-    put_word(bank+RECORD_CRC+4*slot, crc32(record, D05_SOUND_RECORD_SIZE));
-    set_bit(PRESENT, slot, 1);
-    if (enable)
-        set_bit(ENABLE, slot, 1);
-    if (!home_sector) {
-        unsaved_bank = 1;
-        return 1;
+    unsigned first = offset/SECTOR;
+    unsigned count = (offset+D05_SOUND_RECORD_SIZE-1)/SECTOR-first+1;
+    int success = materialize() &&
+        !read(home_drive, home_sector+BANK_SECTOR+first, count*SECTOR, journal+2*SECTOR);
+    if (success) {
+        copy_bytes(journal+2*SECTOR+offset%SECTOR, record, D05_SOUND_RECORD_SIZE);
+        put_word(bank+RECORD_CRC+4*slot, crc32(record, D05_SOUND_RECORD_SIZE));
+        set_bit(PRESENT, slot, 1);
+        if (enable)
+            set_bit(ENABLE, slot, 1);
+        success = commit_pages(first, count);
     }
-    return commit_pages(offset, D05_SOUND_RECORD_SIZE);
+    unlock_drive(lock);
+    return success;
 }
 
 int PANEL d05_capture_working_record(uint8_t *record, const char *name)
@@ -564,6 +609,10 @@ void PANEL d05_paired_kit_save(void *context, int slot, const void *name)
     paired_save_failed = 0;
     if ((unsigned)slot < D05_KIT_SLOTS && current < D05_KIT_SLOTS && d05_kit_loading()) {
         paired_save_failed = 2;
+        return;
+    }
+    if ((unsigned)slot < D05_KIT_SLOTS && current < D05_KIT_SLOTS && blocked) {
+        paired_save_failed = 1;
         return;
     }
     if ((unsigned)slot < D05_KIT_SLOTS && d05_kit_enabled(current)) {
@@ -602,6 +651,7 @@ void PANEL d05_paired_kit_clear(void *kit)
     unsigned slot = d05_current_kit_index();
     if (slot >= D05_KIT_SLOTS)
         return;
+    ++activation;
     applied_kit = slot;
     reload_pending = 0;
     zero_bytes(working, sizeof working);
@@ -615,24 +665,51 @@ int PANEL d05_legacy_assign(unsigned index, unsigned slot)
     return record && save_record(slot, record, 0);
 }
 
+/* Called in panel or Project task context. The drive mutex serializes
+   reads with redo writes. Busy drives leave the activation pending. */
 void PANEL d05_kit_apply(unsigned slot, int send)
 {
-    applied_kit = slot;
-    if (!d05_kit_enabled(slot))
-        return;
-    const uint8_t *record = d05_kit_record(slot);
-    if (!record) {
-        zero_bytes(working, sizeof working);
-        d05_kit_publish_init();
-    } else if (!d05_kit_set_working(record)) {
+    if (!d05_kit_enabled(slot)) {
+        applied_kit = slot;
         return;
     }
-    if (send)
+    unsigned epoch = activation, revision = d05_patch_revision;
+    if (bit(PRESENT, slot)) {
+        void *lock = lock_home();
+        if (!lock) {
+            reload_pending = 1;
+            return;
+        }
+        unsigned offset = record_offset(slot);
+        unsigned count = (offset%SECTOR+D05_SOUND_RECORD_SIZE+SECTOR-1)/SECTOR;
+        int status = read(home_drive, home_sector+BANK_SECTOR+offset/SECTOR, count*SECTOR, pages);
+        const uint8_t *record = pages+offset%SECTOR;
+        if (epoch != activation || slot != (unsigned)d05_current_kit_index() ||
+            revision != d05_patch_revision) {
+            if (epoch == activation && slot == (unsigned)d05_current_kit_index())
+                applied_kit = slot; /* A newer edit wins this activation. */
+            unlock_drive(lock);
+            return;
+        }
+        applied_kit = slot;
+        if (status || word(bank+RECORD_CRC+4*slot) != crc32(record,D05_SOUND_RECORD_SIZE) ||
+            !d05_kit_set_working(record)) {
+            unlock_drive(lock);
+            return;
+        }
+        unlock_drive(lock);
+    } else {
+        applied_kit = slot;
+        zero_bytes(working, sizeof working);
+        d05_kit_publish_init();
+    }
+    if (send && epoch == activation && slot == (unsigned)d05_current_kit_index())
         d05_send_working_patch();
 }
 
 void PANEL d05_kit_note_reload(void)
 {
+    ++activation;
     if (applied_kit >= 0) {
         d05_resume_discard();
         reload_pending = 1;
@@ -675,7 +752,7 @@ static PANEL int open_retained_project(void)
     unsigned bytes = PROJECT_BYTES-retained_offset;
     if (bytes > RETAINED_SLICE)
         bytes = RETAINED_SLICE;
-    int status = read(drive, sector+retained_offset/SECTOR, bytes, bank);
+    int status = read(drive, sector+retained_offset/SECTOR, bytes, scan);
     unlock_drive(lock);
     if (status) {
         retained_slot = -1;
@@ -684,11 +761,11 @@ static PANEL int open_retained_project(void)
         return 1;
     }
     unsigned blocks = bytes & ~63u;
-    d05_sha256_blocks(retained_hash, bank, blocks);
-    retained_legacy = fnv(retained_legacy, bank, bytes);
+    d05_sha256_blocks(retained_hash, scan, blocks);
+    retained_legacy = fnv(retained_legacy, scan, bytes);
     retained_offset += bytes;
     if (retained_offset == PROJECT_BYTES)
-        d05_sha256_finish(retained_hash, binding, bank+blocks, bytes-blocks, PROJECT_BYTES);
+        d05_sha256_finish(retained_hash, binding, scan+blocks, bytes-blocks, PROJECT_BYTES);
     return 0;
 }
 
@@ -783,44 +860,52 @@ void PANEL d05_kits_project_read(const uint8_t *project)
     home_drive = entry->drive;
     home_sector = entry->sector;
     copy_bytes(binding, entry->digest, sizeof binding);
-    read_bank(entry->legacy_fingerprint);
+    void *lock = lock_home();
+    if (lock) {
+        read_bank(entry->legacy_fingerprint);
+        unlock_drive(lock);
+    } else {
+        blocked = 1;
+    }
     resume_project_ready();
 }
 
 static PANEL void read_bank(uint32_t legacy_fingerprint)
 {
+    uint32_t crc;
     if (!recover(home_drive, home_sector) ||
-        read(home_drive, home_sector+BANK_SECTOR, BANK_BYTES, bank)) {
-        blocked = 1;
-        zero_bytes(bank, sizeof bank);
-        return;
-    }
-    if (valid_bank()) {
-        durable = 1;
-        return;
-    }
-    int blank_bank = retry_initial || blank(bank, BANK_BYTES);
-    zero_bytes(bank, sizeof bank);
-    if (read(home_drive, home_sector+LEGACY_SECTOR, LEGACY_BYTES, bank+LEGACY)) {
-        blocked = 1;
-        return;
-    }
-    if (legacy_valid(bank+LEGACY, legacy_fingerprint)) {
-        bank[ARCHIVE_FLAGS] = 1;
-        const uint8_t *draft = bank+LEGACY+16+2*D05_SOUND_RECORD_SIZE;
-        if (valid_record(draft)) {
-            copy_bytes(bank+WORKING, draft, D05_SOUND_RECORD_SIZE);
-            bank[DRAFT_FLAGS] = 3;
+        read(home_drive, home_sector+BANK_SECTOR, SECTOR, bank))
+        goto fail;
+    if (valid_header(bank) && identical(bank+BINDING, binding, sizeof binding) &&
+        body_crc(0, 0, &crc) && word(bank+BODY_CRC) == crc &&
+        !read(home_drive, home_sector+BANK_SECTOR+LEGACY/SECTOR, 4*SECTOR, scan)) {
+        copy_bytes(archive, scan+LEGACY%SECTOR, sizeof archive);
+        if (word(bank+LEGACY_CRC) == crc32(archive, sizeof archive)) {
+            durable = 1;
+            return;
         }
-    } else if (!blank(bank+LEGACY, LEGACY_BYTES)) {
-        blocked = 1;
     }
-    if (!bank[ARCHIVE_FLAGS])
-        zero_bytes(bank+LEGACY, LEGACY_BYTES);
-    blocked |= !blank_bank;
+    if ((!retry_initial && (!blank(bank, SECTOR) ||
+         !empty_sectors(home_drive, home_sector+BANK_SECTOR+1, 48))) ||
+        read(home_drive, home_sector+LEGACY_SECTOR, LEGACY_BYTES, archive))
+        goto fail;
+    zero_bytes(bank, sizeof bank);
+    if (legacy_valid(archive, legacy_fingerprint)) {
+        bank[ARCHIVE_FLAGS] = 1;
+        if (valid_record(archive+16+2*D05_SOUND_RECORD_SIZE))
+            bank[DRAFT_FLAGS] = 3;
+    } else if (blank(archive, LEGACY_BYTES)) {
+        zero_bytes(archive, sizeof archive);
+    } else {
+        goto fail;
+    }
+    return;
+fail:
+    blocked = 1;
+    zero_bytes(bank, sizeof bank);
 }
 
-int PANEL d05_project_slot_write(void *drive, unsigned sector, unsigned size, const uint8_t *image,
+static PANEL int project_slot_write(void *drive, unsigned sector, unsigned size, const uint8_t *image,
                                  void *progress, unsigned flag)
 {
     if (!project_partition(sector, size))
@@ -830,20 +915,18 @@ int PANEL d05_project_slot_write(void *drive, unsigned sector, unsigned size, co
     if (!durable && !blocked && bank[ARCHIVE_FLAGS] && !materialize())
         return 1;
     if (!durable) {
-        if (unsaved_bank && !retry_initial && !empty_sectors(drive, sector+LEGACY_SECTOR, 64))
-            return 1;
         int status = write_sectors(drive, sector, size, image, progress, flag);
         if (!status) {
             remember_project(project_cache(image), image, drive, sector, size);
-            if ((!home_sector || home_sector == sector) && !blocked) {
+            if (!blocked) {
+                int changed_home = home_drive != drive || home_sector != sector;
                 home_drive = drive;
                 home_sector = sector;
                 d05_sha256(binding, image, size);
-                if (unsaved_bank) {
-                    if (!materialize())
-                        return 1;
-                    unsaved_bank = 0;
-                }
+                /* A clean Project has no companion to copy to Save As.
+                   Adopt the native destination without claiming its tail. */
+                if (changed_home && !empty_sectors(drive, sector+LEGACY_SECTOR, 64))
+                    blocked = 1;
             }
         }
         return status;
@@ -885,4 +968,19 @@ int PANEL d05_project_slot_write(void *drive, unsigned sector, unsigned size, co
     home_sector = sector;
     remember_project(project_cache(image), image, drive, sector, size);
     return 0;
+}
+
+
+int PANEL d05_project_slot_write(void *drive, unsigned sector, unsigned size, const uint8_t *image,
+                                 void *progress, unsigned flag)
+{
+    if (!project_partition(sector, size))
+        return write_sectors(drive, sector, size, image, progress, flag);
+    void *lock = (uint8_t *)drive+0x24e78;
+    if (!try_drive_lock(lock))
+        return 1;
+    ++activation;
+    int status = project_slot_write(drive, sector, size, image, progress, flag);
+    unlock_drive(lock);
+    return status;
 }

@@ -89,15 +89,7 @@ d05_browser_yes_hook:
 
     .globl d05_browser_track_hook
 d05_browser_track_hook:
-    cmpi.l #5,%d2
-    bne.s 1f
-    move.l (%a3),-(%sp)
-    jsr d05_browser_confirm
-    addq.l #4,%sp
-    tst.l %d0
-    beq.s 2f
-    stock_bytes 0x4004df36, 10
-1:
+    /* Track shortcuts never confirm a D-05 recall. */
     move.l (%a3),-(%sp)
     jsr d05_browser_load_blocked
     addq.l #4,%sp

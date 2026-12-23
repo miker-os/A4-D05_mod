@@ -1,5 +1,9 @@
 #ifndef D05_PROJECT_H
 #define D05_PROJECT_H
+extern unsigned d05_last_drive, d05_last_slot;
+int active_drive_browser(void);
+int d05_drive_focus(void);
+void d05_select_bank(unsigned bank);
 
 #include <stdint.h>
 
@@ -9,6 +13,7 @@
 #define D05_DRIVE_SLOTS 4096
 
 int d05_track_view(void);
+int d05_editor_draws(void);
 int d05_editor_view(void);
 const char *d05_working_kit_name(unsigned *number);
 int d05_cv_sound_view(void);
@@ -38,7 +43,6 @@ int d05_kit_enable(unsigned slot, int enabled);
 void d05_kit_apply(unsigned slot, int send);
 void d05_kit_note_reload(void);
 void d05_kit_tick(void);
-const uint8_t *d05_kit_record(unsigned slot);
 const uint8_t *d05_legacy_record(unsigned index);
 unsigned d05_legacy_selected(void);
 int d05_legacy_assign(unsigned index, unsigned slot);

@@ -1,4 +1,4 @@
-# A4‑D05 Mod `v0.1.0-alpha`
+# A4‑D05 Mod `v0.1.0-alpha.2`
 
 Use the **CV** track of an Elektron Analog Four MKI (A4) to play, sequence and edit a Roland D‑05. The A4 sends MIDI. The Roland makes the sound. This alpha repurposes track 6 (TRK6), so plan on losing the A4’s normal analog CV controls and outputs.
 
@@ -18,15 +18,15 @@ You need an **Analog Four MKI**, a computer, a USB data cable, Elektron Transfer
 4. Run this command. Use a new output filename on a filesystem that supports hard links. The patcher refuses to overwrite files.
 
 ```sh
-./d05-patch --out out/A4-D05-Mod-v0.1.0-alpha.syx
+./d05-patch --out out/A4-D05-Mod-v0.1.0-alpha.2.syx
 ```
 
-The patcher verifies the result before writing it. To check it again on macOS, run `shasum -a 256 out/A4-D05-Mod-v0.1.0-alpha.syx`. On Linux, use `sha256sum` with the same path.
+The patcher verifies the result before writing it. To check it again on macOS, run `shasum -a 256 out/A4-D05-Mod-v0.1.0-alpha.2.syx`. On Linux, use `sha256sum` with the same path.
 
-**A4‑D05 Mod `v0.1.0-alpha` firmware SHA‑256**
+**A4‑D05 Mod `v0.1.0-alpha.2` firmware SHA‑256**
 
 ```text
-8e6797f24754eedb494d41eb704d45da112d5260f125ff7a87f22f69dd0d08f3
+58014242d3918ddce5d45e9027f744e0325e80a12cd8ff9a9108091ff34cf955
 ```
 
 Stop if the hash differs. Check the stock file and toolchain before trying again.
@@ -34,7 +34,7 @@ Stop if the hash differs. Check the stock file and toolchain before trying again
 ### Update the A4 over USB
 
 1. Connect the powered A4 to the computer. Press **FUNC + GLOBAL** (C2). Under **SYSTEM → USB CONFIG**, choose **USB MIDI**. Use **SYSTEM → OS UPGRADE** for the normal USB update.
-2. In Elektron Transfer, select the A4 for both MIDI IN and MIDI OUT on **CONNECTION**. Connect, then drag `out/A4-D05-Mod-v0.1.0-alpha.syx` onto **DROP**.
+2. In Elektron Transfer, select the A4 for both MIDI IN and MIDI OUT on **CONNECTION**. Connect, then drag `out/A4-D05-Mod-v0.1.0-alpha.2.syx` onto **DROP**.
 3. Watch the A4 display. Press **YES** when prompted to confirm. Keep power and USB connected until the A4 finishes and restarts.
 
 These steps follow the Analog Four OS 1.56 User Manual, §12.9. The power-on startup menu uses a different, DIN-only update procedure.
@@ -66,7 +66,7 @@ Tap a track key to choose what to edit. Holding **CV** again or pressing **NO** 
 | FX or CV | Shared patch and tone pages |
 | LEFT / RIGHT | Previous / next page |
 
-Encoders **A–E** follow the top row from left to right, **F–J** the bottom. Turn to edit, or press and turn for larger steps where supported. **LEVEL** adjusts the selected partial’s level. Edits go to the Roland as you work.
+Encoders **A–E** follow the top row from left to right, **F–J** the bottom. Turn to edit, or press and turn for larger steps where supported. **LEVEL** adjusts patch volume (0–100) in standard TRK6 and throughout Edit. Use LVL on the partial AMP page for individual levels. Hold a page key from PERF through LFO to see the knob values, including on FX. On OSC1 the diagram beside STR shows the structure. The bottom strip follows the active Pattern. Edits go to the Roland as you work.
 
 | On a partial | Page |
 | --- | --- |
@@ -78,13 +78,13 @@ Encoders **A–E** follow the top row from left to right, **F–J** the bottom. 
 
 ![OSC1 mockup showing two rows of three controls](images/A4-D05-Mod-v0.1.0-alpha-osc1-mockup.png)
 
-*A4‑D05 Mod `v0.1.0-alpha` — OSC1 mockup. A–C line up with TUN, FIN, STR and F–H with WAV, PCM, PW. The sample name is an example.*
+*OSC1 layout mockup. A–C line up with TUN, FIN, STR and F–H with WAV, PCM, PW. The sample name is an example.*
 
 Tap **FX**, then **AMP** for EQ, **FILTERS** (CHORUS) for CHR or **ENV** (REVERB) for REV.
 
 ![EQ mockup with Upper and Lower rows](images/A4-D05-Mod-v0.1.0-alpha-eq-mockup.png)
 
-*A4‑D05 Mod `v0.1.0-alpha` — EQ mockup. A–E edit Upper and F–J edit Lower. Both rows show LOF, LOG, HIF, HIG and HIQ. The Kit name, tempo and pattern vary.*
+*EQ layout mockup. A–E edit Upper and F–J edit Lower. Both rows show LOF, LOG, HIF, HIG and HIQ. The Kit name, tempo and pattern vary.*
 
 **Mute and group.** In Edit, **FUNC + TRK1–4** toggles the corresponding partial’s mute. Hold **BANK GROUP** and tap each desired partial to group edits. A data encoder applies the focused value to the group. Blinking track LEDs mark members. Membership persists when you leave Edit, so toggle members off individually to resume single-partial edits.
 
@@ -95,6 +95,8 @@ Tap **FX**, then **AMP** for EQ, **FILTERS** (CHORUS) for CHR or **ENV** (REVERB
 3. To try the arpeggiator, open **ARP** and enable it for TRK6. Hold several mini-keyboard notes or play the pattern. The Roland receives the generated notes. Release the last key to end a live arpeggio after the current gate.
 
 **UP/DOWN** changes keyboard octave. To transpose the TRK6 pattern by a semitone, press **CV + UP/DOWN** before the long press takes effect. Both gestures work in Edit too. D‑05 editor parameter locks are unavailable in this alpha.
+
+For live recording, select CV, hold **RECORD** and press **PLAY**, then play the A4 keys or an external MIDI keyboard. Press **STOP** to finish and **PLAY** to hear the recorded trigs.
 
 ## Save
 
@@ -108,8 +110,8 @@ The **working Sound** is the patch currently in the A4 editor. A library Sound a
 
 ### Save Sound
 
-1. Exit Edit, select **CV** in standard track view, hold **YES** and tap **SOUND**.
-2. Choose **SOUND POOL** or **+DRIVE** with **UP/DOWN** and press **YES**.
+1. Hold **YES** and tap **SOUND** in Edit or in standard CV track view.
+2. In standard view, choose **SOUND POOL** or **+DRIVE** with **UP/DOWN** and press **YES**. Edit opens the last Browser source directly. It starts at the first free writable slot, searching from the viewed bank on +Drive. A full library keeps the previous selection. **NO** from the list returns to Edit.
 3. Select a slot with **UP/DOWN**. On +Drive use **LEFT/RIGHT** to change banks. Press **YES**. If **REPLACE SOUND?** appears, check the destination before confirming. **NO** backs up.
 4. Move the name cursor with **LEFT/RIGHT** and change characters with **UP/DOWN**. Enter up to 15 characters. Press **YES** to write.
 5. For a Pool Sound, use **FUNC + GLOBAL → PROJECT → SAVE PROJECT** to save the Project to +Drive.
@@ -125,9 +127,13 @@ The **working Sound** is the patch currently in the A4 editor. A library Sound a
 
 Switching pairing **OFF** keeps the saved D‑05 copy and skips automatic recall. Saving the A4 Kit while OFF leaves that copy intact. A stock `.afprj` export omits the paired D‑05 data. Keep separate library copies of important Sounds.
 
+### Preview from A4-D05 Transfer
+
+In a compatible Transfer build, choose the A4 MIDI OUT preview route and press **P** on a Sound. Connect the computer to the A4 by USB and route A4 MIDI OUT to D‑05 MIDI IN. The A4 shows the Sound name and sends the temporary patch. The app can confirm that the A4 queued the transfer. Listen to the D‑05 to confirm it received the patch. Preview does not save to a Kit, the Sound Pool, or +Drive. Silent A4 audition remains available.
+
 ## Recall
 
-1. In standard track view, select **CV** and press **FUNC + SOUND**. Inside Edit that shortcut opens the Sound menu instead. Double-tap **CV** to open the Browser from either view.
+1. In standard track view, select **CV** and press **FUNC + SOUND**. Inside Edit that shortcut opens the Sound menu instead. Double-tap **CV** to reopen the last viewed source and Sound from either view. This selection lasts for the current session. Hold **PAGE** on +Drive and press a lit step (1–16 for A–P) to jump to the first visible D‑05 Sound in that bank. Release **PAGE** to leave bank selection.
 2. Press **LEFT** for the source menu. Choose **SOUND POOL** or **+DRIVE** and press **YES**.
 3. Highlight a D‑05 Sound and press **YES**. The Browser closes and the A4 sends the working copy to the Roland. **NO** cancels. Loading from +Drive consumes no Pool slot. Save the paired Kit separately if you want it to recall this version.
 

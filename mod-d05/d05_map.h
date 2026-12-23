@@ -36,7 +36,7 @@ enum { D05_REV_TYPE, D05_REV_MIX, D05_REV_ROUTING };
 enum { D05_CHR_UPPER_TYPE = 0, D05_CHR_LOWER_TYPE = 5 };
 
 typedef struct {
-    const char *label;
+    char label[3]; /* Stock cells display up to three glyphs. */
     uint8_t offset;
     uint8_t max;
     int8_t display_add;
@@ -46,11 +46,10 @@ typedef struct {
 } D05Param;
 
 typedef struct {
-    const char *name;
     const D05Param *params;
     uint8_t count;
     /* TVF and TVA: five times and five levels. Pitch: four times and five levels. */
-    uint8_t graph;
+
 } D05Page;
 
 enum {
@@ -62,7 +61,7 @@ unsigned d05_partial_page_for_position(unsigned position, unsigned second);
 unsigned d05_page_led(unsigned track, unsigned page, unsigned env_knobs);
 unsigned d05_page_count(unsigned track);
 const D05Page *d05_page(unsigned track, unsigned page);
-extern const D05Param d05_partial_level;
+extern const D05Param d05_patch_volume;
 
 /* Index in the assembled 448-byte patch, equivalent to a base-128 address. */
 unsigned d05_address(unsigned track, const D05Param *param);

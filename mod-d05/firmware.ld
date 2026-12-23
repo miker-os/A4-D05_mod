@@ -7,18 +7,18 @@ SECTIONS
     . = ALIGN(2);
   }
   .payload 0x4260fb10 : {
-    *(EXCLUDE_FILE (*d05_panel.c.o *panel_hooks.S.o *d05_project.c.o *d05_leds.c.o *d05_map.c.o) .text .text.* .rodata .rodata.* .data .data.*)
+    *(EXCLUDE_FILE (*d05_panel.c.o *panel_hooks.S.o *d05_project.c.o *d05_leds.c.o *d05_map.c.o) .text .text.* .data .data.*)
     . = ALIGN(4);
   }
   payload_words = SIZEOF(.payload) / 4;
   .panel_payload : {
     panel_start = .;
-    *(.panel.text .panel.rodata)
-    *d05_leds.c.o(.text .text.* .rodata .rodata.* .data .data.*)
-    *d05_map.c.o(.text .text.* .rodata .rodata.* .data .data.*)
-    *d05_panel.c.o(.text .text.* .rodata .rodata.* .data .data.*)
-    *d05_project.c.o(.text .text.* .rodata .rodata.* .data .data.*)
-    *panel_hooks.S.o(.text .text.* .rodata .rodata.* .data .data.*)
+    *(.panel.text .panel.rodata .rodata .rodata.*)
+    *d05_leds.c.o(.text .text.* .data .data.*)
+    *d05_map.c.o(.text .text.* .data .data.*)
+    *d05_panel.c.o(.text .text.* .data .data.*)
+    *d05_project.c.o(.text .text.* .data .data.*)
+    *panel_hooks.S.o(.text .text.* .data .data.*)
     . = ALIGN(4);
   }
   panel_words = SIZEOF(.panel_payload) / 4;

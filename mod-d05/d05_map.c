@@ -33,10 +33,10 @@ static const D05Param filter[] = {
 };
 
 static const D05Param oscillator[] = {
-    PF("CRSE", 0x00, 72, NOTE_1), PS("FINE", 0x01, 100, -50),
-    PF("KFLW", 0x02, 16, KEY_FOLLOW), PF("LFO", 0x03, 3, LFO_MODE),
-    PF("PENV", 0x04, 2, POLARITY), PF("BEND", 0x05, 2, BEND_MODE),
-    PF("WAVE", 0x06, 1, WAVE), PS("PCM", 0x07, 99, 1),
+    PF("CRS", 0x00, 72, NOTE_1), PS("FIN", 0x01, 100, -50),
+    PF("KFL", 0x02, 16, KEY_FOLLOW), PF("LFO", 0x03, 3, LFO_MODE),
+    PF("PEN", 0x04, 2, POLARITY), PF("BEN", 0x05, 2, BEND_MODE),
+    PF("WAV", 0x06, 1, WAVE), PS("PCM", 0x07, 99, 1),
 };
 
 static const D05Param osc1[] = {
@@ -46,8 +46,8 @@ static const D05Param osc1[] = {
 };
 
 static const D05Param pulse[] = {
-    P("PW", 0x08, 100), PS("VELO", 0x09, 14, -7),
-    PF("LFO", 0x0a, 5, LFO_SELECT), P("DEPT", 0x0b, 100),
+    P("PW", 0x08, 100), PS("VEL", 0x09, 14, -7),
+    PF("LFO", 0x0a, 5, LFO_SELECT), P("DEP", 0x0b, 100),
     PS("AFT", 0x0c, 14, -7),
 };
 
@@ -61,12 +61,12 @@ static const D05Param filter_env[] = {FIVE_STAGE_ENV(0x16)};
 static const D05Param amp_env[] = {FIVE_STAGE_ENV(0x27)};
 
 static const D05Param filter_mod[] = {
-    PF("LFO", 0x20, 5, LFO_SELECT), P("DEPT", 0x21, 100),
+    PF("LFO", 0x20, 5, LFO_SELECT), P("DEP", 0x21, 100),
     PS("AFT", 0x22, 14, -7),
 };
 
 #define TVA_LEVEL P("LVL", 0x23, 100)
-const D05Param d05_partial_level = TVA_LEVEL;
+const D05Param d05_patch_volume = G("VOL", 0x20, 100);
 static const D05Param amp[] = {
     TVA_LEVEL, PS("VEL", 0x24, 100, -50),
     PF("BPT", 0x25, 127, BIAS), PS("BLV", 0x26, 12, -12),
@@ -83,9 +83,9 @@ static const D05Param pitch_env[] = {
 };
 
 static const D05Param tone[] = {
-    TS("STRC", 0x0a, 6, 1), TF("MUTE", D05_TONE_MUTE_OFFSET, 3, MUTE), T("BAL", 0x2f, 100),
-    T("VELO", 0x0b, 2), T("TKFL", 0x0c, 4), T("LFOD", 0x16, 100),
-    T("LEVR", 0x17, 100), T("AFT", 0x18, 100),
+    TS("STR", 0x0a, 6, 1), TF("MUT", D05_TONE_MUTE_OFFSET, 3, MUTE), T("BAL", 0x2f, 100),
+    T("VEL", 0x0b, 2), T("TKF", 0x0c, 4), T("LFO", 0x16, 100),
+    T("LEV", 0x17, 100), T("AFT", 0x18, 100),
 };
 
 #define LFO(prefix, start, sync_max) \
@@ -96,13 +96,13 @@ static const D05Param lfo1_lfo2[] = {LFO("1", 0x19, 2), LFO("2", 0x1d, 1)};
 static const D05Param lfo3[] = {LFO("3", 0x21, 1)};
 
 #define TONE_FX(area) \
-    FIELD(area, "TYPE", CHORUS_TYPE, 7, 1, 1, NUM), \
-    FIELD(area, "RATE", CHORUS_RATE, 100, 0, 1, NUM), \
-    FIELD(area, "DEPT", CHORUS_DEPTH, 100, 0, 1, NUM), \
-    FIELD(area, "CBAL", CHORUS_BALANCE, 100, 0, 1, NUM), \
-    FIELD(area, "LOHZ", 0x25, 15, 0, 1, LOW_HZ), FIELD(area, "LOGN", 0x26, 24, -12, 1, NUM), \
-    FIELD(area, "HIHZ", 0x27, 21, 0, 1, HIGH_HZ), FIELD(area, "HI Q", 0x28, 8, 0, 1, Q), \
-    FIELD(area, "HIGN", 0x29, 24, -12, 1, NUM)
+    FIELD(area, "TYP", CHORUS_TYPE, 7, 1, 1, NUM), \
+    FIELD(area, "RAT", CHORUS_RATE, 100, 0, 1, NUM), \
+    FIELD(area, "DEP", CHORUS_DEPTH, 100, 0, 1, NUM), \
+    FIELD(area, "CBA", CHORUS_BALANCE, 100, 0, 1, NUM), \
+    FIELD(area, "LOH", 0x25, 15, 0, 1, LOW_HZ), FIELD(area, "LOG", 0x26, 24, -12, 1, NUM), \
+    FIELD(area, "HIH", 0x27, 21, 0, 1, HIGH_HZ), FIELD(area, "HI ", 0x28, 8, 0, 1, Q), \
+    FIELD(area, "HIG", 0x29, 24, -12, 1, NUM)
 
 static const D05Param lower_fx[] = {TONE_FX(D05_LOWER_TONE)};
 static const D05Param upper_fx[] = {TONE_FX(D05_UPPER_TONE)};
@@ -116,9 +116,9 @@ static const D05Param eq[] = {TONE_EQ(D05_UPPER_TONE), TONE_EQ(D05_LOWER_TONE)};
 
 static const D05Param patch_fx[] = {
     GS("OUT", OUTPUT_MODE, 3, 1), GS("REV", REVERB_TYPE, 31, 1),
-    G("RBAL", REVERB_BALANCE, 100),
-    G("VOL", 0x20, 100), G("TBAL", 0x21, 100), GF("CHAS", 0x22, 2, CHASE_MODE),
-    G("CLVL", 0x23, 100), G("CTIM", 0x24, 100),
+    G("RBA", REVERB_BALANCE, 100),
+    G("VOL", 0x20, 100), G("TBA", 0x21, 100), GF("CHA", 0x22, 2, CHASE_MODE),
+    G("CLV", 0x23, 100), G("CTI", 0x24, 100),
 };
 
 static const D05Param reverb[] = {
@@ -135,23 +135,23 @@ static const D05Param reverb[] = {
 static const D05Param chorus[] = {CHORUS_ROW(D05_UPPER_TONE), {0}, CHORUS_ROW(D05_LOWER_TONE)};
 
 static const D05Param patch_play[] = {
-    GF("MODE", 0x12, 8, KEY_MODE), GF("SPLT", 0x13, 60, NOTE_2),
-    GF("PORT", 0x14, 2, TONE_SELECT), GF("HOLD", 0x15, 2, TONE_SELECT),
-    G("PTIM", 0x1c, 100), G("BEND", 0x1a, 12), GS("AFT", 0x1b, 24, -12),
+    GF("MOD", 0x12, 8, KEY_MODE), GF("SPL", 0x13, 60, NOTE_2),
+    GF("POR", 0x14, 2, TONE_SELECT), GF("HOL", 0x15, 2, TONE_SELECT),
+    G("PTI", 0x1c, 100), G("BEN", 0x1a, 12), GS("AFT", 0x1b, 24, -12),
 };
 
 static const D05Param patch_tuning[] = {
-    GS("UKSH", 0x16, 48, -24), GS("LKSH", 0x17, 48, -24),
-    GS("UFNE", 0x18, 100, -50), GS("LFNE", 0x19, 100, -50),
+    GS("UKS", 0x16, 48, -24), GS("LKS", 0x17, 48, -24),
+    GS("UFN", 0x18, 100, -50), GS("LFN", 0x19, 100, -50),
 };
 
 static const D05Param patch_midi[] = {
-    GF("TXCH", 0x25, 16, MIDI_BASIC), GF("RXCH", 0x26, 16, MIDI_OFF),
-    GF("TXPC", 0x27, 100, MIDI_OFF),
+    GF("TXC", 0x25, 16, MIDI_BASIC), GF("RXC", 0x26, 16, MIDI_OFF),
+    GF("TXP", 0x27, 100, MIDI_OFF),
 };
 
 #define COUNT(array) (sizeof(array) / sizeof((array)[0]))
-#define PAGE(name, params, graph) {name, params, COUNT(params), graph}
+#define PAGE(name, params, graph) {params, COUNT(params)}
 
 static const D05Page partial_pages[] = {
     PAGE("FILTER", filter, D05_GRAPH_NONE),
@@ -161,7 +161,7 @@ static const D05Page partial_pages[] = {
     PAGE("FILTER MOD", filter_mod, D05_GRAPH_NONE),
     PAGE("AMP", amp, D05_GRAPH_NONE),
     PAGE("AMP ENV", amp_env, D05_GRAPH_TVA),
-    {"PITCH ENV", pitch_env, D05_PENV_SWITCH, D05_GRAPH_PITCH},
+    {pitch_env, D05_PENV_SWITCH},
     PAGE("TONE", tone, D05_GRAPH_NONE),
     PAGE("LFO 1/2", lfo1_lfo2, D05_GRAPH_NONE),
     PAGE("LFO 3", lfo3, D05_GRAPH_NONE),

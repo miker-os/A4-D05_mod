@@ -61,7 +61,7 @@ void d05_led_tick(void)
         desired[6] = desired[7] = desired[8] = OVERLAY_ENABLED;
         desired[led->group] |= (selection & 1) && led->green ? led->green : led->red;
     }
-    if (d05_cv_browser_active) {
+    if (d05_drive_focus()) {
         /* The MKI step groups are monochrome, one native red bit per step. */
         uint16_t banks = d05_drive_typed_banks();
         desired[0] = OVERLAY_ENABLED | (banks & 0xff);

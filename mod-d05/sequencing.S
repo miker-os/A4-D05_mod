@@ -41,6 +41,8 @@ d05_live_note_off:
 2:  jmp 0x40064d8a
 
 .section .panel.text,"ax"
+/* The linker may place byte tables immediately before this input section. */
+.balign 2
 /* Latch the resolved TRK6 trig velocity as the sequencer consumes its
    event. Each lookahead slot stores the pattern index used by the stock
    ARP generator. Suppress the source MIDI note when that pattern has ARP. */
